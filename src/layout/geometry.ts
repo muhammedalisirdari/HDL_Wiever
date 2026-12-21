@@ -63,11 +63,15 @@ export const G = {
   minBlockW: 110,
   /** gap between left and right port names inside a block */
   innerGap: 24,
+  /** extra space between port groups (clock / reset, interfaces, rest) */
+  groupGap: 6,
   glue: { headerH: 16, pitch: 14, padBottom: 4, minW: 54 },
   pin: { h: 20, padX: 10, tip: 9 },
   labelH: 13,
   maxLabelChars: 42,
   frame: { padTop: 28, pad: 14 },
+  /** interface background region around blocks */
+  region: { pad: 12, padTop: 22 },
   /** generic rows between the block header and the ports */
   generic: { pitch: 13, padTop: 3, padBottom: 3, maxChars: 34 },
 };

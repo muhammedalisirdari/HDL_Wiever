@@ -18,7 +18,7 @@ export function App() {
   const layoutState = useStore((s) => s.layoutState);
   const layoutError = useStore((s) => s.layoutError);
   const message = useStore((s) => s.message);
-  const showTree = useStore((s) => s.showTree);
+  const showTree = useStore((s) => s.settings.view.showTree);
   const selectedBlock = useStore((s) => s.selectedBlock);
   const [dropping, setDropping] = useState(false);
 
@@ -123,7 +123,7 @@ export function App() {
             {layoutState === 'running' && <div className="busy">{t('status.layout')}</div>}
           </div>
         </div>
-        {project && <aside className="panel right">{block ? <BlockPanel block={block} /> : <NetPanel />}</aside>}
+        {project && <aside className="panel right">{block ? <BlockPanel key={`${level?.path}/${block.id}`} block={block} /> : <NetPanel />}</aside>}
         {dropping && (
           <div className="dropzone">
             <div>

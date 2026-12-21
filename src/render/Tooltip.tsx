@@ -4,6 +4,8 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { BlockNode, BlockPort, LevelView, Net } from '../model/types';
+import type { DPort } from '../layout/types';
+import { BUNDLE_LABEL } from '../layout/rules';
 import { t } from '../i18n';
 
 export interface TipLine {
@@ -18,6 +20,25 @@ export interface TipLookups {
   nets: Map<string, Net>;
   /** label of the instance one level up, when there is a parent level */
   parentLabel?: string;
+  /** layout ports by id (bundles, flags, interface groups) */
+  ports?: Map<string, DPort>;
+}
+
+/** extra lines for a drawn port: its interface group, label-only connection */
+function portExtras(dp: DPort | undefined): TipLine[] {
+  const out: TipLine[] = [];
+  if (dp?.group && !dp.bundle) out.push({ text: t('tip.group', { name: dp.group }), cls: 'dim' });
+  if (dp?.flag) out.push({ text: t('tip.flag'), cls: 'dim' });
+  return out;
+}
+
+function bundleLines(dp: DPort, d: TipLookups): TipLine[] {
+  const b = dp.bundle!;
+  const out: TipLine[] = [{ text: t('tip.bundle', { name: b.name, kind: BUNDLE_LABEL[b.kind], count: b.members.length }), cls: 'head' }];
+  const names = dp.nets.map((n) => d.nets.get(n)?.name ?? n);
+  out.push({ text: names.slice(0, 10).join(', ') + (names.length > 10 ? ` … +${names.length - 10}` : ''), cls: 'mono' });
+  out.push({ text: t('tip.bundleHint'), cls: 'hint' });
+  return out;
 }
 
 const loc = (l?: { file: string; line: number }) => (l ? `${l.file}:${l.line}` : undefined);
@@ -66,11 +87,14 @@ export function netLines(n: Net): TipLine[] {
 
 /** tooltip lines for the element under the pointer, if any */
 export function tipFor(target: Element, d: TipLookups): TipLine[] | undefined {
+  const pidEl = target.closest('[data-pid]');
+  const dp = pidEl ? d.ports?.get(pidEl.getAttribute('data-pid')!) : undefined;
+  if (dp?.bundle) return bundleLines(dp, d);
   const pin = target.closest('[data-pin]');
   if (pin) {
     const bp = d.pins.get(pin.getAttribute('data-pin')!);
     if (!bp) return undefined;
-    const lines = portLines(bp);
+    const lines = [...portLines(bp), ...portExtras(dp)];
     if (d.parentLabel) lines.push({ text: t('tip.dblFollowUp', { block: d.parentLabel }), cls: 'hint' });
     return lines;
   }
@@ -80,16 +104,26 @@ export function tipFor(target: Element, d: TipLookups): TipLine[] | undefined {
   if (block && portEl) {
     const bp = block.ports.find((p) => p.name === portEl.getAttribute('data-port'));
     if (!bp) return undefined;
-    const lines = portLines(bp);
+    const lines = [...portLines(bp), ...portExtras(dp)];
     if (block.childPath) lines.push({ text: t('tip.dblFollowIn', { block: block.label }), cls: 'hint' });
     return lines;
   }
-  if (block) return blockLines(block);
+  if (block) return [...blockLines(block), { text: t('tip.drag'), cls: 'hint' }];
   const edge = target.closest('.edge[data-nets]');
   if (edge) {
-    const n = d.nets.get(edge.getAttribute('data-nets')!);
+    const ids = edge.getAttribute('data-nets')!.split(' ');
+    if (ids.length > 1) {
+      const names = ids.map((n) => d.nets.get(n)?.name ?? n);
+      return [
+        { text: `${ids.length} nets`, cls: 'head' },
+        { text: names.slice(0, 10).join(', ') + (names.length > 10 ? ` … +${names.length - 10}` : ''), cls: 'mono' },
+      ];
+    }
+    const n = d.nets.get(ids[0]);
     return n ? netLines(n) : undefined;
   }
+  const region = target.closest('[data-region]');
+  if (region) return [{ text: t('tip.region', { label: region.querySelector('text')?.textContent ?? '' }), cls: 'dim' }];
   return undefined;
 }
 

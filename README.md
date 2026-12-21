@@ -3,9 +3,9 @@
 Offline, read-only viewer that turns a VHDL project into a hierarchical, interactive block
 diagram. It never writes to VHDL files and makes no network requests.
 
-> Status: **phase 3 of 5** — parser, model, elaboration and CLI (phase 1), the diagram viewer
-> (phase 2) and hierarchy navigation (phase 3). Layout rules, colours, persistence, the problems
-> panel, search, source view and export follow.
+> Status: **phase 4 of 5**: parser, model, elaboration and CLI (phase 1), the diagram viewer
+> (phase 2), hierarchy navigation (phase 3), and layout rules, colours and persistence (phase 4).
+> The problems panel, search, source view and export follow.
 
 ## Viewer
 
@@ -32,13 +32,18 @@ the top of the hierarchy panel.
 | Follow a net down | double-click a block's port, or **↘ into …** in the net panel: opens the block and lights the net inside |
 | Follow a net up | double-click a border pin, or **↗ up to …** in the net panel |
 | Instance details | click a block: entity, architecture, source line, all generics (defaults faded), ports |
-| Generics on blocks | toolbar **Generics**: hidden / set in the generic map / all (defaults faded) |
+| Generics on blocks | **View ▾ → Generics**: hidden / set in the generic map / all (defaults faded) |
 | Zoom / pan | mouse wheel (zooms at the cursor) / drag; `+` `-`; `F` or **Fit**; mini map: click or drag |
 | Highlight a net | click a wire, a net label or a port; the net blinks, then stays lit |
 | More nets, other colours | `Ctrl`+click (`Cmd` on macOS); remove one from the chips in the net panel |
 | Clear highlights | `Esc` |
 | Drivers / loads | net panel on the right; click an entry to bring that port into view |
-| Glue logic | toolbar checkbox shows or hides process / assignment blocks |
+| Glue logic | **View ▾ → Glue logic** shows or hides process / assignment blocks |
+| Move a block | drag it by its body; **Auto layout** forgets the hand placements of this level |
+| AXI bundle | click: light all its nets; double-click: expand / collapse; or use the instance panel |
+| Block colour | instance panel → **Colour**: palette or free colour, for this instance or all instances of the entity |
+| Clock domains | **View ▾ → Colours → Clock domains**: nets and blocks tinted by clock, with a legend |
+| Rules, project file | **Settings…** in the toolbar |
 
 Buses are drawn thick with `[msb:lsb]` labels, open ports with a red ×, constant ties with a dot
 and the constant as label, generate frames with their header and a `×N` badge for for-generate.
@@ -46,6 +51,40 @@ Blocks with a level below carry a small stacked-sheets mark. Black boxes (IP cor
 entities) are dashed and cannot be opened. The generic values a level was elaborated with are listed
 in a collapsible card over the diagram. Hovering a port, pin, block or wire shows a tooltip (type,
 width, comment, connected expression, source line). Returning to a level restores its last view.
+
+### Layout rules (phase 4)
+
+- **Clock / reset detection:** port and signal names are matched against a regex list (case-insensitive;
+  defaults such as `clk`, `*_clk`, `aclk`, `rst`, `*_rst_n`, `aresetn`). Signals used in
+  `rising_edge()` / `falling_edge()` count as clocks too. Clock-producing blocks (MMCM, PLL, `clk_wiz`,
+  clock/reset generators and synchronisers, plus every block that drives a clock or reset net) are
+  found by name regexes or by what they drive.
+- **Placement:** clock / reset border pins are stacked at the top of the input column, and clock
+  generators sit in the first layer at the top left. With **View ▾ → Clock / reset as labels** (on
+  by default), clock and reset nets with three or more ends, and every net a clock generator drives,
+  are not drawn as wires. Each end gets a yellow flag with the net name, so the clock tree no longer
+  crosses the whole diagram. Clicking a flag still lights the whole net.
+- **Port order inside a block:** clock, then reset, then interface groups in order of first
+  appearance, then the remaining ports in source order. A thin separator line marks each group.
+- **Interfaces:** ports sharing a configured prefix (`s_axi_`, `m_axi_`, `s_axis_`, `m_axis_`, `spi_`,
+  `uart_`, `ddr_`, `eth_`…; `*` matches letters / digits) form a group. AXI4, AXI4-Lite and AXI-Stream
+  groups are recognised from their signal names. They are drawn **collapsed** as one thick bundle
+  port with its signal count; double-click a bundle to expand it. Blocks connected through the same
+  interface are laid out in one shaded **region** (**View ▾ → Interface regions**).
+- **Manual placement:** a dragged block keeps its position, and its wires are re-routed orthogonally.
+  The other blocks keep the automatic layout. **Auto layout** returns the level to the computed placement.
+
+Limitation: with clock labels switched off, ELK's crossing minimisation decides the vertical order
+of the first layer, so a clock generator that feeds many blocks is not always forced to the top.
+
+### Settings and persistence
+
+Everything you change (rules, view options, colours, hand placements, expanded bundles) is saved
+per project in the browser's `localStorage` and restored when the same folder is opened again.
+**Settings… → Save project file** writes it to `<project>.vhdviz.json`. When you open a folder
+that contains a `*.vhdviz.json`, or load one with **Load project file**, its settings are used;
+the newer of the file and the stored copy wins. Invalid entries in a file are skipped with a
+warning. The viewer never writes to VHDL files: the project file is only offered as a download.
 
 Layout runs in a Web Worker (elkjs, layered). Levels above 80 nodes use faster ELK settings, and a
 level whose driver→load chain is deeper than 24 blocks is wrapped into rows instead of one endless strip.
@@ -75,11 +114,15 @@ src/model          language-independent intermediate model (plain JSON data)
 src/elaborate      library index, binding, top detection, generic propagation,
                    level views (blocks / ports / nets), structural analysis
 src/frontends.ts   file extension -> language frontend (add Verilog here later)
-src/layout         LevelView -> ELK graph (geometry, port sides/order), worker, ELK result -> DiagramLayout
+src/layout         LevelView -> ELK graph (geometry, port sides/order), worker, ELK result -> DiagramLayout;
+                   rules.ts: clock sources, interface groups, AXI bundles, port order;
+                   manual.ts: hand-placed blocks and their re-routed wires
+src/settings       project settings: defaults, validation, .vhdviz.json format, localStorage
 src/render         SVG diagram (memoized blocks/ports/nets), viewport (zoom/pan/fit), mini map
-src/store          app state (zustand): project, level + history, layout, highlights, selection;
-                   navigation.ts: hierarchy index, breadcrumb, net mapping across levels
-src/ui             toolbar, hierarchy tree, breadcrumb, net / instance panels, app shell
+src/store          app state (zustand): project, level + history, layout, highlights, selection, settings;
+                   navigation.ts: hierarchy index, breadcrumb, net mapping across levels;
+                   domains.ts: clock domains traced across levels
+src/ui             toolbar + view menu, settings dialog, hierarchy tree, breadcrumb, net / instance panels
 src/i18n           every UI string (strings.en.ts) and t()
 src/cli            vhdviz command
 ```
@@ -95,7 +138,7 @@ single-file HTML build and complicate loading from `file://`.
 ## Development
 
 ```bash
-npm test          # Vitest: lexer, evaluator, parser, elaboration, navigation, layout, performance
+npm test          # Vitest: lexer, evaluator, parser, elaboration, navigation, layout, rules, settings, performance
 npm run typecheck
 ```
 
@@ -112,5 +155,7 @@ AXI-Lite register bank, AXI-Stream FIR with for-generate, UART); see `examples/R
   zoom gesture is previewed as a CSS transform of the `<svg>` box and the real scale is applied once
   the gesture pauses (140 ms). Pans always go straight to the SVG transform.
 - Small labels are hidden below 45 % zoom with `visibility` (paint only, no layout).
+- Dragging a block moves its `<g>` and rewrites only the `d` of its wires each frame; the layout is
+  updated once on release (≈0.35 s at 200 blocks).
 - Tooltips are one HTML element resolved from `data-*` attributes by event delegation; SVG `<title>`
   elements would add one node per port.

@@ -33,6 +33,15 @@ html, body, #root { height: 100%; margin: 0; }
 }
 .toolbar .app-name { font-weight: 650; margin-right: 8px; }
 .toolbar .sep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
+.toolbar .spacer { flex: 1; }
+.menu-wrap { position: relative; }
+.menu {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 40; background: #fff; border: 1px solid var(--border);
+  border-radius: 6px; box-shadow: 0 6px 20px rgba(0, 0, 0, .15); padding: 8px 12px; display: flex; flex-direction: column;
+  gap: 7px; min-width: 250px;
+}
+.menu label { display: flex; align-items: center; gap: 6px; justify-content: space-between; white-space: nowrap; }
+.menu label.check { justify-content: flex-start; }
 .toolbar label { display: inline-flex; align-items: center; gap: 4px; color: #495057; }
 .toolbar select { max-width: 320px; }
 button, select {
@@ -212,6 +221,52 @@ svg.overlay .selection { fill: none; stroke: var(--accent); stroke-width: 2; str
 .pin.inout .pinshape, .pin.linkage .pinshape { stroke: var(--pin-inout); fill: #f3f0ff; }
 .pinname { font-size: 11px; font-weight: 500; fill: #212529; }
 
+/* phase 4: bundles, group separators, label flags, regions, colours, dragging */
+.edge.bundle .vis { stroke: #3b5bdb; stroke-width: 6; stroke-linecap: butt; }
+.edge.bundle .core { fill: none; stroke: #edf2ff; stroke-width: 2.6; pointer-events: none; }
+.edge.bundle .junction { fill: #3b5bdb; }
+.edge.dom .vis { stroke: var(--dc); }
+.edge.dom .junction { fill: var(--dc); }
+.edge.bundle.dom .vis { stroke: var(--dc); }
+.edge.bundle.hl .vis { stroke: var(--hl); stroke-width: 7; }
+.edge.bundle.hl .core { stroke: #fff; }
+.port.bundle .stub { stroke: #3b5bdb; stroke-width: 6; }
+.port.bundle .glyph { fill: #3b5bdb; }
+.port.bundle.hl .stub { stroke: var(--hl); stroke-width: 6; }
+.bname { font-weight: 650; fill: #364fc7; }
+.bkind { font-size: 9px; font-weight: 500; fill: #748ffc; letter-spacing: .02em; }
+.gsep { stroke: var(--block-stroke); stroke-opacity: .28; stroke-dasharray: 3 2; }
+.flag { fill: #fff9db; stroke: #e8a700; stroke-width: 1; }
+.port.flagged.hl .flag { stroke: var(--hl); fill: #fff; }
+.diagram-wrap.domains .port.flagged .flag { stroke: var(--dc, #e8a700); fill: #fff; }
+.plabel.flagtext { fill: #7a5800; font-weight: 550; }
+.diagram-wrap.domains .plabel.flagtext { fill: var(--dc, #7a5800); }
+.pin.flagged .pinshape { stroke-dasharray: 4 2; }
+.pin.dom .pinshape { stroke: var(--dc); }
+.pin.bundle .pinshape { stroke: #3b5bdb; stroke-width: 2.2; fill: #edf2ff; }
+.pin.bundle .pinname { fill: #364fc7; font-weight: 650; }
+.region rect { fill: rgba(134, 142, 150, .07); stroke: rgba(134, 142, 150, .45); stroke-width: 1; stroke-dasharray: 2 3; }
+.region.axi4 rect, .region.axi4lite rect { fill: rgba(59, 91, 219, .06); stroke: rgba(59, 91, 219, .4); }
+.region.axis rect { fill: rgba(47, 158, 68, .06); stroke: rgba(47, 158, 68, .45); }
+.region text { font-size: 10.5px; font-weight: 600; fill: #868e96; letter-spacing: .02em; }
+.region.axi4 text, .region.axi4lite text { fill: #5c7cfa; }
+.region.axis text { fill: #40c057; }
+.domdot { stroke: #fff; stroke-width: 1; }
+.clkmark { fill: none; stroke: #e8590c; stroke-width: 1.4; stroke-linejoin: round; }
+.node.block .body, .node.pin .pinshape { cursor: grab; }
+.dragging-node, .dragging-node * { cursor: grabbing !important; }
+.dragging-node svg.overlay, .dragging-node .veil, .dragging-node .tooltip { visibility: hidden; }
+
+.legend {
+  position: absolute; left: 12px; bottom: 12px; background: rgba(255, 255, 255, .95); font-size: 12px;
+  border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 1px 4px rgba(0, 0, 0, .1); padding: 6px 10px;
+  max-height: 40%; overflow: auto; z-index: 2;
+}
+.legend-title { font-weight: 650; margin-bottom: 3px; color: #495057; }
+.legend-row { display: flex; align-items: center; gap: 6px; white-space: nowrap; line-height: 1.6; }
+.legend .sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; flex: none; }
+.legend .dim { color: var(--muted); }
+
 .frame rect { fill: rgba(73, 80, 87, .025); stroke: #868e96; stroke-dasharray: 6 4; stroke-width: 1.1; }
 .frame.inactive rect { fill: url(#hatch); fill-opacity: .5; }
 .frame.inactive .ftitle { fill: #adb5bd; }
@@ -221,7 +276,7 @@ svg.overlay .selection { fill: none; stroke: var(--accent); stroke-width: 2; str
 
 /* low zoom: hide small text */
 /* visibility, not display: toggling display re-lays out every SVG text on big levels */
-.lod-low .pname, .lod-low .gname, .lod-low .plabel, .lod-low .gtitle, .lod-low .bsub, .lod-low .gen { visibility: hidden; }
+.lod-low .pname, .lod-low .gname, .lod-low .plabel, .lod-low .gtitle, .lod-low .bsub, .lod-low .gen, .lod-low .region text { visibility: hidden; }
 
 /* ---------------- highlight */
 /* the base diagram stays untouched: a veil fades it and the lit nets are redrawn in an overlay */
@@ -270,3 +325,34 @@ svg.overlay .hl text { paint-order: stroke; stroke: #fcfcfd; stroke-width: 3.5px
 .tooltip .dim { color: #adb5bd; }
 .tooltip .warn { color: #ffa8a8; }
 .tooltip .hint { color: #ffe066; margin-top: 2px; }
+
+/* ---------------- modal dialogs */
+.modal-back { position: fixed; inset: 0; background: rgba(33, 37, 41, .35); z-index: 50; display: flex; align-items: flex-start; justify-content: center; padding-top: 6vh; }
+.modal { background: #fff; border-radius: 8px; box-shadow: 0 10px 40px rgba(0, 0, 0, .25); width: min(880px, 94vw); max-height: 86vh; overflow: auto; padding: 14px 20px 18px; font-size: 13px; }
+.modal header { display: flex; align-items: center; justify-content: space-between; }
+.modal h2 { font-size: 17px; margin: 0; }
+.modal h3 { font-size: 14px; margin: 16px 0 4px; }
+.modal .x { border: none; background: none; font-size: 20px; padding: 0 6px; color: var(--muted); }
+.modal .hint { color: #5c677d; margin: 2px 0 8px; line-height: 1.45; }
+.modal .note { margin: 12px 0 0; padding: 6px 9px; background: #e7f5ff; border-radius: 4px; color: #1864ab; }
+.rule-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+.rule-grid label { display: flex; flex-direction: column; gap: 3px; }
+.rule-grid label > span { font-weight: 600; color: #343a40; }
+.rule-grid textarea { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; resize: vertical; border: 1px solid #ced4da; border-radius: 4px; padding: 5px 7px; }
+.rule-grid label.bad textarea { border-color: #e03131; background: #fff5f5; }
+.rule-grid small { color: #868e96; line-height: 1.35; }
+.rule-grid small.err { color: #c92a2a; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.modal .actions { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+.modal .actions button.primary { margin: 0; }
+
+/* block panel: colours, interfaces */
+.swatches { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin: 4px 0 6px; }
+.swatch { width: 20px; height: 20px; border-radius: 4px; border: 1px solid rgba(0, 0, 0, .18); padding: 0; cursor: pointer; }
+.swatch.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--accent); }
+.swatches input[type=color] { width: 26px; height: 22px; padding: 0 1px; border: 1px solid #ced4da; border-radius: 4px; background: #fff; cursor: pointer; }
+.color-scope { display: flex; gap: 10px; flex-wrap: wrap; color: #495057; font-size: 12px; }
+.color-scope label { display: inline-flex; gap: 4px; align-items: center; }
+.ifaces { list-style: none; margin: 4px 0; padding: 0; }
+.ifaces li { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
+.ifaces .kind { color: #748ffc; font-size: 11px; }
+.ifaces button { margin-left: auto; padding: 1px 7px; font-size: 12px; }

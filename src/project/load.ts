@@ -2,10 +2,15 @@
 import { Elaborator, type ElaborationResult } from '../elaborate';
 import { isHdlFile, parseSources, type SourceFile } from '../frontends';
 import { decodeSource } from '../io/decode';
+import type { ElaborationOptions, ParseResult } from '../model/types';
+import { FILE_SUFFIX } from '../settings/settings';
 
 export interface Project {
   name: string;
   files: SourceFile[];
+  parsed: ParseResult[];
+  /** clock / reset patterns the design was elaborated with */
+  options: ElaborationOptions;
   elab: Elaborator;
   result: ElaborationResult;
   /** increments on every load; used to key layout caches */
@@ -20,14 +25,23 @@ export interface PickedFile {
   path: string;
 }
 
+export const isProjectFile = (path: string) => path.toLowerCase().endsWith(FILE_SUFFIX);
+
+/** VHDL sources of the selection, plus any `.vhdviz.json` project files found next to them */
 export async function readFiles(list: Iterable<PickedFile>): Promise<SourceFile[]> {
-  const out: SourceFile[] = [];
+  return (await readSelection(list)).sources;
+}
+
+export async function readSelection(list: Iterable<PickedFile>): Promise<{ sources: SourceFile[]; projectFiles: SourceFile[] }> {
+  const sources: SourceFile[] = [];
+  const projectFiles: SourceFile[] = [];
   for (const { file, path } of list) {
-    if (!isHdlFile(path)) continue;
-    out.push({ path, text: decodeSource(new Uint8Array(await file.arrayBuffer())) });
+    if (isHdlFile(path)) sources.push({ path, text: decodeSource(new Uint8Array(await file.arrayBuffer())) });
+    else if (isProjectFile(path)) projectFiles.push({ path, text: await file.text() });
   }
-  out.sort((a, b) => a.path.localeCompare(b.path));
-  return out;
+  sources.sort((a, b) => a.path.localeCompare(b.path));
+  projectFiles.sort((a, b) => a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path));
+  return { sources, projectFiles };
 }
 
 /** files and folders (recursively) from a drop event; uses the File System entries API where available */
@@ -55,10 +69,17 @@ export async function droppedFiles(dt: DataTransfer): Promise<PickedFile[]> {
   return out;
 }
 
-export function buildProject(name: string, files: SourceFile[], top?: string): Project {
-  const elab = new Elaborator(parseSources(files));
+export function buildProject(name: string, files: SourceFile[], top?: string, options: ElaborationOptions = {}): Project {
+  const parsed = parseSources(files);
+  const elab = new Elaborator(parsed, options);
   const result = elab.run(top);
-  return { name, files, elab, result, id: nextId++ };
+  return { name, files, parsed, options, elab, result, id: nextId++ };
+}
+
+/** re-elaborate with other clock / reset patterns (same parse results, same top) */
+export function withOptions(p: Project, options: ElaborationOptions): Project {
+  const elab = new Elaborator(p.parsed, options);
+  return { ...p, options, elab, result: elab.run(p.result.hierarchy?.entity), id: nextId++ };
 }
 
 /** re-elaborate with another top entity (same parse results) */
