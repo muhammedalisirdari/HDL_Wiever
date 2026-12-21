@@ -111,7 +111,7 @@ export function App() {
       blocks: level?.blocks.length ?? 0,
       nets: level?.nets.length ?? 0,
       ms: Math.round(layout?.elkMs ?? 0),
-    });
+    }) + (layout?.relaxed ? t('status.relaxed') : '');
 
   return (
     <div className="app">

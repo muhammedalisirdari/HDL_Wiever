@@ -327,6 +327,9 @@ export function buildElkGraph(level: LevelView, opts: LayoutOptions, measure: Me
   let firstSeq = 0;
   // the priority also orders the connected components: with label-only clocks the clock / reset sources
   // and their input pins usually form a component of their own, which is then packed first (top-left)
+  /** input pin nodes (FIRST_SEPARATE), and clock sources that may go into the first layer */
+  const inputPins = new Set<string>();
+  const firstCandidates: { id: string; options: Record<string, string> }[] = [];
   const first = () => ({ 'elk.layered.crossingMinimization.positionChoiceConstraint': String(firstSeq++), 'elk.priority': '100' });
 
   // pins (the level's own ports): clock / reset first, interface groups together, bundles collapsed
@@ -372,6 +375,7 @@ export function buildElkGraph(level: LevelView, opts: LayoutOptions, measure: Me
       },
     });
     for (const m of r.bundle ? r.bundle.members : [r.name]) vis.set(`${BOUNDARY}\u0000${m}`, pid);
+    if (side === 'E') inputPins.add(id);
     wiredEnd.add(pid);
     if (r.bundle) bundlePorts.add(pid);
     metas.push({ id, kind: 'pin', ref, dir: r.dir, rows: [{ ...r, side, y: h / 2 }], pinText, bundle: r.bundle });
@@ -446,7 +450,8 @@ export function buildElkGraph(level: LevelView, opts: LayoutOptions, measure: Me
       const fedByLogic = b.ports.some(
         (p) => p.dir === 'in' && !p.isClock && p.nets.some((n) => (driversOf.get(n) ?? []).some((d) => d !== b.id && !sources.has(d))),
       );
-      if (!fedByLogic && !b.frameId) layoutOptions['elk.layered.layering.layerConstraint'] = 'FIRST';
+      const parent = placeIn(b);
+      if (!fedByLogic && parent === root) firstCandidates.push({ id, options: layoutOptions });
     }
     placeIn(b).children!.push({ id, width: g.w, height: g.h, ports, layoutOptions });
     metas.push({ id, kind: b.kind === 'glue' ? 'glue' : 'block', ref: b.id, frameId: b.frameId, rows: g.rows, clockSource: source || undefined });
@@ -510,6 +515,20 @@ export function buildElkGraph(level: LevelView, opts: LayoutOptions, measure: Me
       layoutOptions: { 'elk.layered.priority.straightness': '8', 'elk.layered.priority.shortness': '8' },
     });
   }
+
+  // ELK rejects the whole graph when a FIRST node has a wire coming in from anything but a FIRST_SEPARATE
+  // node (an input pin), e.g. a clock generator driving a reset generator. Decide on the final wires.
+  const incoming = new Map<string, Set<string>>();
+  for (const e of root.edges as ElkExtendedEdge[]) {
+    const from = e.sources[0].slice(0, e.sources[0].indexOf('#'));
+    const to = e.targets[0].slice(0, e.targets[0].indexOf('#'));
+    if (from === to) continue;
+    let s = incoming.get(to);
+    if (!s) incoming.set(to, (s = new Set()));
+    s.add(from);
+  }
+  for (const c of firstCandidates)
+    if ([...(incoming.get(c.id) ?? [])].every((n) => inputPins.has(n))) c.options['elk.layered.layering.layerConstraint'] = 'FIRST';
 
   if (metas.length > LARGE_GRAPH) Object.assign(root.layoutOptions!, LARGE_GRAPH_OPTIONS);
   if (chainDepth(root.edges as ElkExtendedEdge[]) > WRAP_DEPTH) Object.assign(root.layoutOptions!, WRAP_OPTIONS);

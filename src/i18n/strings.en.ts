@@ -132,6 +132,8 @@ export const en = {
   'status.parsing': 'Parsing {count} files…',
   'status.layout': 'Computing layout…',
   'status.ready': '{files} files · {blocks} blocks · {nets} nets · layout {ms} ms',
+  'status.relaxed': ' · placement rules relaxed on this level (the layout engine refused them)',
+  'block.stub': 'IP stub (synthesis black box): only its ports are declared in the loaded files.',
   'status.layoutError': 'Layout failed: {error}',
   'status.noVhdl': 'No VHDL files (.vhd, .vhdl) in the selection',
   'status.noTop': 'No top-level entity found',

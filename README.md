@@ -52,7 +52,9 @@ the top of the hierarchy panel.
 Buses are drawn thick with `[msb:lsb]` labels, open ports with a red ×, constant ties with a dot
 and the constant as label, generate frames with their header and a `×N` badge for for-generate.
 Blocks with a level below carry a small stacked-sheets mark. Black boxes (IP cores, missing
-entities) are dashed and cannot be opened. The generic values a level was elaborated with are listed
+entities) are dashed and cannot be opened. IP synthesis stubs (`*_stub.vhdl`, recognised by a
+`syn_black_box` / `black_box` attribute or an empty architecture named `stub`) are black boxes too:
+their ports come from the stub, but they have no level of their own and no warnings. The generic values a level was elaborated with are listed
 in a collapsible card over the diagram. Hovering a port, pin, block or wire shows a tooltip (type,
 width, comment, connected expression, source line). Returning to a level restores its last view.
 
@@ -77,6 +79,10 @@ width, comment, connected expression, source line). Returning to a level restore
   interface are laid out in one shaded **region** (**View ▾ → Interface regions**).
 - **Manual placement:** a dragged block keeps its position, and its wires are re-routed orthogonally.
   The other blocks keep the automatic layout. **Auto layout** returns the level to the computed placement.
+
+A clock generator only goes into the first layer when every wire into it comes from an input pin
+(ELK rejects anything else, e.g. a clocking wizard driving a reset generator). If ELK still refuses
+a level's placement hints, the level is laid out again without them, and the status bar says so.
 
 Limitation: with clock labels switched off, ELK's crossing minimisation decides the vertical order
 of the first layer, so a clock generator that feeds many blocks is not always forced to the top.

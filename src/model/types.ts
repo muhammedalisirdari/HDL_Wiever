@@ -147,6 +147,8 @@ export interface Declarations {
   types: TypeDecl[];
   components: ComponentDecl[];
   bindings: BindingSpec[];
+  /** a `syn_black_box` / `black_box` attribute marks the architecture as a synthesis stub */
+  blackBox?: boolean;
 }
 
 export type ActualKind =

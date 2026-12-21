@@ -71,7 +71,11 @@ export function BlockPanel({ block }: { block: BlockNode }) {
           </>
         ) : null}
       </dl>
-      {block.isBlackBox && <p className="warn">{t('block.noChild')}</p>}
+      {block.isBlackBox && (
+        <p className="warn">
+          {useStore.getState().project?.result.design.entities[block.entity.toLowerCase()] ? t('block.stub') : t('block.noChild')}
+        </p>
+      )}
       {block.childPath && (
         <button className="primary" onClick={() => setLevel(block.childPath!)}>
           {t('block.open')}

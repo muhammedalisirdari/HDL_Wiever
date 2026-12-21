@@ -7,6 +7,7 @@ import type { ElkNode } from 'elkjs/lib/elk-api';
 import type { LevelView } from '../model/types';
 import { buildElkGraph } from './buildElkGraph';
 import { extractLayout } from './extract';
+import { withoutPlacementHints } from './hints';
 import type { Measure } from './geometry';
 import type { DiagramLayout, LayoutOptions } from './types';
 import LayoutWorker from './layout.worker?worker&inline';
@@ -55,9 +56,20 @@ export async function layoutLevel(level: LevelView, opts: LayoutOptions, measure
   const hit = cache.get(key);
   if (hit) return hit;
   const build = buildElkGraph(level, opts, measure);
-  const { graph, ms } = await runElk(build.graph);
-  const d = extractLayout(level, build, graph, measure);
-  d.elkMs = ms;
+  let res: { graph: ElkNode; ms: number };
+  let relaxed: string | undefined;
+  try {
+    res = await runElk(build.graph);
+  } catch (e) {
+    // a placement hint ELK cannot honour must never leave the level empty: retry without the hints
+    const plain = withoutPlacementHints(build.graph);
+    if (!plain) throw e;
+    relaxed = (e as Error).message;
+    res = await runElk(plain);
+  }
+  const d = extractLayout(level, build, res.graph, measure);
+  d.elkMs = res.ms;
+  if (relaxed) d.relaxed = relaxed;
   d.options = { ...opts };
   cache.set(key, d);
   return d;

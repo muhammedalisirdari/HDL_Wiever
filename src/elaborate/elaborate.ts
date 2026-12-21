@@ -303,7 +303,8 @@ export class Elaborator {
         const r = this.resolveTarget(inst, arch, w.decls, true);
         const { generics, scope } = this.instanceGenerics(inst, r, w.scope);
         const childPath = [node.path, ...w.labels, inst.label].join('/');
-        const isBlackBox = !r.entity;
+        const stub = isStub(r.arch?.unit);
+        const isBlackBox = !r.entity || stub;
         const child: HierarchyNode = {
           path: childPath,
           instLabel: inst.label,
@@ -317,7 +318,7 @@ export class Elaborator {
           loc: inst.loc,
         };
         node.children.push(child);
-        if (r.entity) {
+        if (r.entity && !stub) {
           this.nodes.set(childPath, { entity: r.entity, arch: r.arch, scope, generics });
           const ek = key(r.entity.unit.name);
           if (stack.filter((s) => s === ek).length >= 8) {
@@ -796,7 +797,7 @@ export class Elaborator {
             label: inst.label,
             entity: r.entity?.unit.name ?? r.name,
             arch: r.arch?.unit.name,
-            isBlackBox: !r.entity,
+            isBlackBox: !r.entity || isStub(r.arch?.unit),
             hasChildren: !!r.entity && !!r.arch && this.nodes.has(childPath),
             childPath: this.nodes.has(childPath) ? childPath : undefined,
             frameId: w.frameId,
@@ -926,6 +927,14 @@ function formatValueSafe(v: Value | undefined): string {
 
 function normType(t: TypeRef): string {
   return t.text.toLowerCase().replace(/\s+/g, '');
+}
+
+/**
+ * A synthesis stub (an IP core's `*_stub.vhdl`): marked with a `syn_black_box` / `black_box` attribute, or
+ * an empty architecture named `stub`. Only its ports are real, so it is drawn as a black box.
+ */
+export function isStub(arch: ArchitectureUnit | undefined): boolean {
+  return !!arch && (!!arch.decls.blackBox || (arch.body.length === 0 && arch.name.toLowerCase() === 'stub'));
 }
 
 export function elaborate(results: ParseResult[], options: ElaborationOptions = {}): ElaborationResult {

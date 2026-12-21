@@ -115,6 +115,8 @@ export interface DiagramLayout {
   labelNets: string[];
   /** time spent in ELK (ms) */
   elkMs?: number;
+  /** ELK rejected the placement hints and the level was laid out without them (the error) */
+  relaxed?: string;
   /** options the layout was computed with (render draws generic rows to match) */
   options?: LayoutOptions;
 }

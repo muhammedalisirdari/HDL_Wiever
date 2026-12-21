@@ -35,6 +35,9 @@ import type {
 import { lex, RESERVED, type Comment, type Token } from './lexer';
 import { classifyActual, collectNames, joinTokens, CONVERSION_FUNCTIONS } from './expr';
 
+/** synthesis attributes that mark an architecture as a black-box stub (Vivado / Synplify IP stubs) */
+const BLACK_BOX_ATTRS = new Set(['syn_black_box', 'black_box']);
+
 class ParseError extends Error {
   constructor(
     message: string,
@@ -551,6 +554,11 @@ class VhdlParser {
         this.parseUse();
         return true;
       case 'attribute':
+        // `attribute syn_black_box of stub : architecture is true;` marks a synthesis stub (IP core)
+        if (BLACK_BOX_ATTRS.has(this.peek(1).lower) && this.is('of', 2) && this.is(':', 4) && this.is('architecture', 5) && this.is('is', 6) && this.is('true', 7))
+          decls.blackBox = true;
+        this.skipToSemicolon();
+        return true;
       case 'file':
       case 'group':
       case 'disconnect':
