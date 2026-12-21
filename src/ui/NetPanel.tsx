@@ -135,7 +135,13 @@ function NetDetails({ net, level, color }: { net: Net; level: LevelView; color: 
       {!drivers.length && !bidir.length && <p className="warn">{t('net.noDriver')}</p>}
       <ConnList title={t('net.loads', { count: loads.length })} list={loads} level={level} net={net} />
       <ConnList title={t('net.bidir', { count: bidir.length })} list={bidir} level={level} net={net} />
-      {net.loc && <p className="loc">{t('net.declared', { loc: `${net.loc.file}:${net.loc.line}` })}</p>}
+      {net.loc && (
+        <p className="loc">
+          <button className="link" onClick={() => useStore.getState().openSource(net.loc!)} title={t('ctx.netSource')}>
+            {t('net.declared', { loc: `${net.loc.file}:${net.loc.line}` })}
+          </button>
+        </p>
+      )}
     </div>
   );
 }

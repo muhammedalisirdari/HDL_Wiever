@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { t } from '../i18n';
 import { currentLevel, useStore } from '../store/store';
 import { Diagram } from '../render/Diagram';
@@ -10,6 +10,10 @@ import { BlockPanel } from './BlockPanel';
 import { HierarchyTree } from './HierarchyTree';
 import { Breadcrumb } from './Breadcrumb';
 import { LevelGenerics } from './LevelGenerics';
+import { SourcePanel } from './SourcePanel';
+import { ProblemsPanel, SevIcon } from './ProblemsPanel';
+import { SearchDialog } from './SearchDialog';
+import { collectProblems, problemCounts } from '../store/problems';
 
 export function App() {
   const project = useStore((s) => s.project);
@@ -21,9 +25,20 @@ export function App() {
   const showTree = useStore((s) => s.settings.view.showTree);
   const selectedBlock = useStore((s) => s.selectedBlock);
   const [dropping, setDropping] = useState(false);
+  const source = useStore((s) => !!s.source);
+  const showProblems = useStore((s) => s.showProblems);
+  const showSearch = useStore((s) => s.showSearch);
+  const counts = useMemo(() => (project ? problemCounts(collectProblems(project.result)) : undefined), [project]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Ctrl+F / Cmd+F: our search, not the browser's page search
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'f' || e.key === 'F')) {
+        if (!useStore.getState().project) return;
+        e.preventDefault();
+        useStore.getState().setShowSearch(true);
+        return;
+      }
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
       const st = useStore.getState();
@@ -101,7 +116,11 @@ export function App() {
   return (
     <div className="app">
       <Toolbar />
-      <main className={`main${project ? ' with-right' : ''}${withTree ? ' with-left' : ''}`}>
+      <main
+        className={`main${project ? ' with-right' : ''}${withTree ? ' with-left' : ''}${project && source ? ' with-source' : ''}${
+          project && showProblems ? ' with-problems' : ''
+        }`}
+      >
         {withTree && <HierarchyTree />}
         <div className="center">
           {project && <Breadcrumb />}
@@ -121,8 +140,11 @@ export function App() {
             )}
             {level && <LevelGenerics key={level.path} generics={level.generics} />}
             {layoutState === 'running' && <div className="busy">{t('status.layout')}</div>}
+            {project && showSearch && <SearchDialog />}
           </div>
         </div>
+        {project && source && <SourcePanel />}
+        {project && showProblems && <ProblemsPanel />}
         {project && <aside className="panel right">{block ? <BlockPanel key={`${level?.path}/${block.id}`} block={block} /> : <NetPanel />}</aside>}
         {dropping && (
           <div className="dropzone">
@@ -133,7 +155,22 @@ export function App() {
           </div>
         )}
       </main>
-      <footer className="statusbar">{status}</footer>
+      <footer className="statusbar">
+        <span className="status-text">{status}</span>
+        {counts && (
+          <button
+            className={`problems-toggle${showProblems ? ' on' : ''}`}
+            aria-pressed={showProblems}
+            onClick={() => useStore.getState().setShowProblems(!showProblems)}
+            title={t('problems.toggleTitle')}
+          >
+            {t('problems.title')}
+            <SevIcon sev="error" /> {counts.error}
+            <SevIcon sev="warning" /> {counts.warning}
+            <SevIcon sev="info" /> {counts.info}
+          </button>
+        )}
+      </footer>
     </div>
   );
 }

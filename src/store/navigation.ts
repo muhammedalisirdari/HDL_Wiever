@@ -48,11 +48,17 @@ export function breadcrumb(ix: HierarchyIndex, path: string): Crumb[] {
   return out.reverse();
 }
 
+export interface FocusTarget {
+  block?: string;
+  port?: string;
+  net?: string;
+}
+
 export interface NetTarget {
   path: string;
   nets: string[];
-  /** block id (or BOUNDARY) and port to bring into view */
-  focus: { block: string; port: string };
+  /** what to bring into view: a block (or BOUNDARY) port, a block, or a net */
+  focus: FocusTarget;
 }
 
 const eq = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();

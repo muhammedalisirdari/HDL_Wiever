@@ -1,6 +1,7 @@
 /** Application state (zustand). Diagram geometry lives here; viewport (pan/zoom) lives in render/viewport. */
 import { create } from 'zustand';
-import type { ElaborationOptions, LevelView } from '../model/types';
+import type { DiagnosticTarget, ElaborationOptions, LevelView, SourceLoc } from '../model/types';
+import { BOUNDARY } from '../elaborate';
 import type { DiagramLayout, LayoutOptions } from '../layout/types';
 import { layoutLevel } from '../layout/layoutClient';
 import { canvasMeasure, type Measure } from '../layout/geometry';
@@ -24,7 +25,7 @@ import {
   type RuleSettings,
   type ViewSettings,
 } from '../settings/settings';
-import { followInto, followUp, hierarchyIndex, type NetTarget } from './navigation';
+import { followInto, followUp, hierarchyIndex, type FocusTarget, type NetTarget } from './navigation';
 
 export const HL_COLORS = ['#e8590c', '#1971c2', '#2f9e44', '#c2255c', '#7048e8', '#0c8599', '#e67700', '#5c940d'];
 
@@ -48,7 +49,11 @@ interface State {
   /** block (instance) shown in the details panel */
   selectedBlock?: string;
   /** port to bring into view once the next layout of `path` is shown */
-  pendingFocus?: { path: string; block: string; port: string };
+  pendingFocus?: { path: string } & FocusTarget;
+  /** file shown in the source panel, and the line to mark */
+  source?: { file: string; line?: number; seq: number };
+  showProblems: boolean;
+  showSearch: boolean;
   /** rules, view toggles, colours, manual positions (persisted per project) */
   settings: ProjectSettings;
   /** where the settings came from when the project was loaded */
@@ -97,6 +102,12 @@ interface State {
   /** the current settings as a `.vhdviz.json` file */
   exportSettings(): { name: string; text: string };
   resetSettings(): void;
+  /** show a level and bring a block, port or net of it into view (search results, problems) */
+  reveal(target: DiagnosticTarget): void;
+  openSource(loc: SourceLoc | { file: string; line?: number }): void;
+  closeSource(): void;
+  setShowProblems(on: boolean): void;
+  setShowSearch(on: boolean): void;
   highlightNet(net: string, additive: boolean): void;
   /** light several nets in one colour (a bundle) */
   highlightNets(nets: string[], additive: boolean): void;
@@ -169,6 +180,8 @@ export const useStore = create<State>((set, get) => {
 
   return {
     layoutState: 'idle',
+    showProblems: false,
+    showSearch: false,
     settings: defaultSettings(),
     settingsFrom: 'default',
     history: [],
@@ -200,6 +213,7 @@ export const useStore = create<State>((set, get) => {
         highlights: [],
         selectedBlock: undefined,
         pendingFocus: undefined,
+        source: undefined,
         layout: undefined,
         autoLayout: undefined,
         message: notes.length ? notes.join('\n') : undefined,
@@ -386,6 +400,30 @@ export const useStore = create<State>((set, get) => {
     },
     clearHighlights() {
       set({ highlights: [] });
+    },
+    reveal(target) {
+      const { project } = get();
+      if (!project?.result.levels[target.path]) return;
+      // light the net only when it is drawn (an unused signal has no wire and no port)
+      const net = target.net && project.result.levels[target.path].nets.find((n) => n.id === target.net);
+      const nets = net && net.connections.length ? [net.id] : [];
+      goTo(target.path, true, { path: target.path, nets, focus: { block: target.block, port: target.port, net: target.net } });
+      // a block without a net: show it in the details panel
+      if (target.block && target.block !== BOUNDARY && !target.port && !target.net) set({ selectedBlock: target.block });
+    },
+    openSource(loc) {
+      const files = get().project?.files;
+      if (!files?.some((f) => f.path === loc.file)) return;
+      set({ source: { file: loc.file, line: loc.line, seq: (get().source?.seq ?? 0) + 1 } });
+    },
+    closeSource() {
+      set({ source: undefined });
+    },
+    setShowProblems(showProblems) {
+      set({ showProblems });
+    },
+    setShowSearch(showSearch) {
+      set({ showSearch });
     },
     focusNet(net) {
       const hs = get().highlights.filter((h) => h.net !== net);

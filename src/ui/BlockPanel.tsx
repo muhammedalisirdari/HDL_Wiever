@@ -58,7 +58,9 @@ export function BlockPanel({ block }: { block: BlockNode }) {
           <>
             <dt>{t('block.source')}</dt>
             <dd className="loc">
-              {block.loc.file}:{block.loc.line}
+              <button className="link" onClick={() => useStore.getState().openSource(block.loc!)} title={t('ctx.instanceSource')}>
+                {block.loc.file}:{block.loc.line}
+              </button>
             </dd>
           </>
         )}

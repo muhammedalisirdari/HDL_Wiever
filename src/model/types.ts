@@ -42,11 +42,23 @@ export type DiagnosticCode =
   | 'recursion-limit'
   | 'no-top';
 
+/** where a problem shows in the diagram: a level, and in it a block, a port of it, or a net */
+export interface DiagnosticTarget {
+  /** hierarchy path of the level */
+  path: string;
+  /** block id, or `@boundary` for the level's own ports */
+  block?: string;
+  port?: string;
+  /** net id */
+  net?: string;
+}
+
 export interface Diagnostic {
   severity: Severity;
   code: DiagnosticCode;
   message: string;
   loc?: SourceLoc;
+  target?: DiagnosticTarget;
 }
 
 export type PortDir = 'in' | 'out' | 'inout' | 'buffer' | 'linkage';

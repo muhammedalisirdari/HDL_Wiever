@@ -3,7 +3,7 @@
  * directions, ties) from the LevelView. Pan/zoom is applied imperatively (viewport.ts);
  * highlight changes only re-render the memoized elements whose color changed.
  */
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { BlockNode, BlockPort, LevelView, Net } from '../model/types';
 import type { DEdge, DFrame, DiagramLayout, DNode, DPort, DRegion, LayoutOptions } from '../layout/types';
 import { G } from '../layout/geometry';
@@ -18,6 +18,7 @@ import { entityKey, instanceKey } from '../settings/settings';
 import { viewport, type View } from './viewport';
 import { Minimap } from './Minimap';
 import { Tooltip, type TipLookups } from './Tooltip';
+import { ContextMenu, type MenuItem, type MenuState } from '../ui/ContextMenu';
 
 type Hl = { color: string; blink: string } | undefined;
 
@@ -417,7 +418,7 @@ export function Diagram({ layout, level }: { layout: DiagramLayout; level: Level
     viewport.setSize(el.clientWidth, el.clientHeight);
     const focus = useStore.getState().pendingFocus;
     if (focus && focus.path === layout.path) {
-      const r = portRect(layout, focus.block, focus.port);
+      const r = focusRect(layout, focus);
       if (r) viewport.focus(r, 1);
       useStore.getState().clearPendingFocus();
     } else if (shownFor.current !== viewKey) {
@@ -623,6 +624,18 @@ export function Diagram({ layout, level }: { layout: DiagramLayout; level: Level
     if (!(port && st.followInto(block.id, port))) st.setLevel(block.childPath);
   };
 
+  // right-click: source locations and the usual actions for what is under the pointer
+  const [menu, setMenu] = useState<MenuState | undefined>();
+  const closeMenu = useCallback(() => setMenu(undefined), []);
+  const onContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const host = wrapRef.current;
+    if (!host || (e.target as Element).closest('.minimap, .legend')) return;
+    const r = host.getBoundingClientRect();
+    const m = contextItems(e.target as Element, level, data, project);
+    setMenu({ x: e.clientX - r.left, y: e.clientY - r.top, ...m });
+  };
+
   const hasHl = highlights.length > 0;
 
   // The base layer never changes on highlight (re-styling thousands of dimmed elements is what made
@@ -637,6 +650,7 @@ export function Diagram({ layout, level }: { layout: DiagramLayout; level: Level
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
       onDoubleClick={onDoubleClick}
+      onContextMenu={onContextMenu}
     >
       <svg ref={svgRef} className="diagram">
         <defs>
@@ -665,9 +679,67 @@ export function Diagram({ layout, level }: { layout: DiagramLayout; level: Level
       </svg>
       <Minimap layout={layout} />
       {domains && <Legend domains={domains} project={project} />}
-      <Tooltip host={wrapRef} lookups={tip} />
+      {!menu && <Tooltip host={wrapRef} lookups={tip} />}
+      {menu && <ContextMenu menu={menu} onClose={closeMenu} />}
     </div>
   );
+}
+
+type Project = ReturnType<typeof useStore.getState>['project'];
+
+/** menu entries for the element under a right-click */
+function contextItems(el: Element, level: LevelView, data: Lookups, project: Project): { title?: string; items: MenuItem[] } {
+  const st = useStore.getState();
+  const src = (loc: { file: string; line: number } | undefined, label: string): MenuItem => ({
+    label,
+    hint: loc ? `${loc.file.split('/').pop()}:${loc.line}` : t('ctx.noSource'),
+    action: loc ? () => st.openSource(loc) : undefined,
+  });
+  const entityLoc = (name: string) => project?.result.design.entities[name.toLowerCase()]?.loc;
+  const netItems = (nets: string[]): MenuItem[] => {
+    const net = data.nets.get(nets[0]);
+    const items: MenuItem[] = [];
+    if (nets.length > 1) items.push({ label: t('ctx.highlightAll', { count: nets.length }), action: () => st.highlightNets(nets, false) });
+    else if (net) items.push({ label: t('ctx.highlight'), hint: net.name, action: () => st.highlightNet(net.id, false) });
+    if (net) items.push(src(net.loc, t('ctx.netSource')));
+    return items;
+  };
+
+  // a port of a block, or a border pin
+  const portEl = el.closest('[data-pid]');
+  const blockId = el.closest('[data-block]')?.getAttribute('data-block') ?? undefined;
+  const block = blockId ? data.blocks.get(blockId) : undefined;
+  if (portEl) {
+    const nets = portEl.getAttribute('data-nets')?.split(' ').filter(Boolean) ?? [];
+    const ref = portEl.getAttribute('data-port') ?? portEl.closest('[data-pin]')?.getAttribute('data-pin') ?? undefined;
+    if (block) {
+      const p = ref ? block.ports.find((x) => x.name === ref) : undefined;
+      const items: MenuItem[] = [...netItems(nets)];
+      if (p) items.push(src(p.loc, t('ctx.portSource')));
+      items.push(src(block.loc, t('ctx.instanceSource')));
+      if (block.childPath && p) items.push({ label: t('ctx.followInto', { block: block.label }), action: () => st.followInto(block.id, p.name) });
+      return { title: p ? `${block.label}.${p.name}` : block.label, items };
+    }
+    const pin = ref ? data.pins.get(ref) : undefined;
+    const items: MenuItem[] = [...netItems(nets)];
+    if (pin) {
+      items.push(src(pin.loc, t('ctx.portSource')));
+      if (hierarchyIndex(project?.result.hierarchy).parent.has(level.path)) items.push({ label: t('ctx.followUp'), action: () => st.followUp(pin.name) });
+    }
+    return { title: pin?.name ?? ref, items };
+  }
+  if (block) {
+    if (block.kind === 'glue') return { title: glueTitle(block), items: [src(block.loc, t('ctx.glueSource'))] };
+    const items: MenuItem[] = [src(block.loc, t('ctx.instanceSource')), src(entityLoc(block.entity), t('ctx.entitySource'))];
+    if (block.childPath) items.push({ label: t('ctx.open'), action: () => st.setLevel(block.childPath!) });
+    return { title: `${block.label} : ${block.entity}`, items };
+  }
+  const edge = el.closest('[data-edge]');
+  if (edge) {
+    const nets = edge.getAttribute('data-nets')?.split(' ').filter(Boolean) ?? [];
+    return { title: nets.length > 1 ? `${nets.length} nets` : data.nets.get(nets[0])?.name, items: netItems(nets) };
+  }
+  return { title: level.entity, items: [src(entityLoc(level.entity), t('ctx.levelSource'))] };
 }
 
 function domainColor(project: ReturnType<typeof useStore.getState>['project'], id: string): string {
@@ -840,6 +912,23 @@ export function portRect(layout: DiagramLayout, block: string, port: string): { 
   if (!node) return undefined;
   if (!p) return { x: node.x, y: node.y, w: node.w, h: node.h };
   return { x: Math.min(p.x, node.x) - 60, y: p.y - 30, w: node.w + 120, h: 60 };
+}
+
+/** world rect of a focus target: a port, else a block, else the wires / ports of a net */
+export function focusRect(layout: DiagramLayout, f: { block?: string; port?: string; net?: string }) {
+  if (f.block) {
+    const r = portRect(layout, f.block, f.port ?? '');
+    if (r) return r;
+  }
+  if (!f.net) return undefined;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const add = (x: number, y: number) => {
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+  };
+  for (const e of layout.edges) if (e.nets.includes(f.net)) for (const pl of e.paths) for (const [x, y] of pl) add(x, y);
+  if (x0 === Infinity) for (const p of layout.ports) if (p.nets.includes(f.net)) add(p.x, p.y);
+  if (x0 === Infinity) return undefined;
+  return { x: x0 - 40, y: y0 - 40, w: x1 - x0 + 80, h: y1 - y0 + 80 };
 }
 
 export type { Highlight };

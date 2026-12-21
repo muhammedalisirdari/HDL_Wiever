@@ -1,6 +1,6 @@
 /**
  * vhdviz CLI: parse + elaborate a VHDL project and write the intermediate model as JSON.
- *   vhdviz <file|dir>... [-o out.json] [--top NAME] [--list-tops] [--no-levels] [--compact] [--quiet]
+ *   vhdviz <file|dir>... [-o out.json] [--csv PREFIX] [--top NAME] [--list-tops] [--no-levels] [--compact] [--quiet]
  */
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
@@ -8,6 +8,7 @@ import { parseSources, isHdlFile, type SourceFile } from '../frontends';
 import { decodeSource } from '../io/decode';
 import { Elaborator } from '../elaborate';
 import type { Diagnostic } from '../model/types';
+import { designCsv, type CsvKind } from '../export/csv';
 
 const VERSION = '0.1.0';
 
@@ -17,6 +18,8 @@ Usage: vhdviz <file|dir>... [options]
 
 Options:
   -o, --out FILE   write JSON to FILE (default: stdout)
+  --csv PREFIX     write PREFIX-hierarchy.csv, PREFIX-instances.csv and PREFIX-nets.csv
+                   (no JSON on stdout unless -o is given too)
   --top NAME       top-level entity (default: auto-detected)
   --list-tops      print top-level candidates and exit
   --no-levels      omit per-level views (index + hierarchy only)
@@ -28,6 +31,7 @@ Options:
 interface Args {
   inputs: string[];
   out?: string;
+  csv?: string;
   top?: string;
   listTops: boolean;
   levels: boolean;
@@ -44,6 +48,10 @@ function parseArgs(argv: string[]): Args | string {
       case '--out':
         a.out = argv[++i];
         if (!a.out) return 'missing value for --out';
+        break;
+      case '--csv':
+        a.csv = argv[++i];
+        if (!a.csv) return 'missing value for --csv';
         break;
       case '--top':
         a.top = argv[++i];
@@ -136,7 +144,14 @@ function main(): number {
   };
   const json = JSON.stringify(output, null, args.compact ? undefined : 2);
   if (args.out) writeFileSync(args.out, json + '\n');
-  else process.stdout.write(json + '\n');
+  else if (!args.csv) process.stdout.write(json + '\n');
+  if (args.csv) {
+    for (const kind of ['hierarchy', 'instances', 'nets'] as CsvKind[]) {
+      const file = `${args.csv}-${kind}.csv`;
+      writeFileSync(file, '\ufeff' + designCsv(result, kind));
+      if (!args.quiet) process.stderr.write(`wrote ${file}\n`);
+    }
+  }
 
   if (!args.quiet) {
     const diags = result.design.diagnostics;

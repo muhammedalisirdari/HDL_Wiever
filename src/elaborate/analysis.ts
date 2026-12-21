@@ -28,6 +28,7 @@ export function analyzeLevel(lv: LevelView): Diagnostic[] {
             hasDefault ? ` (default ${p.default})` : ''
           }`,
           loc: b.loc,
+          target: { path: lv.path, block: b.id, port: p.name },
         });
       }
     }
@@ -39,7 +40,7 @@ export function analyzeLevel(lv: LevelView): Diagnostic[] {
     const bidir = conns.filter((c) => c.role === 'bidir');
     const loads = conns.filter((c) => c.role === 'load');
     if (n.kind === 'signal' && conns.length === 0) {
-      out.push({ severity: 'info', code: 'unused-signal', message: `${where}: signal '${n.name}' is never used`, loc: n.loc });
+      out.push({ severity: 'info', code: 'unused-signal', message: `${where}: signal '${n.name}' is never used`, loc: n.loc, target: { path: lv.path, net: n.id } });
       continue;
     }
     if (!drivers.length && !bidir.length && (loads.length || n.kind === 'port')) {
@@ -50,6 +51,7 @@ export function analyzeLevel(lv: LevelView): Diagnostic[] {
           code: 'undriven-signal',
           message: `${where}: ${n.kind === 'port' ? 'output port' : 'signal'} '${n.name}' has no driver`,
           loc: n.loc,
+          target: { path: lv.path, net: n.id },
         });
       }
     }
@@ -63,6 +65,7 @@ export function analyzeLevel(lv: LevelView): Diagnostic[] {
           .map((b) => (b === BOUNDARY ? 'port' : blocks.get(b)?.label || b))
           .join(', ')})`,
         loc: n.loc,
+        target: { path: lv.path, net: n.id },
       });
     }
   }

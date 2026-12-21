@@ -4,6 +4,7 @@ import { t } from '../i18n';
 import { useStore } from '../store/store';
 import { compilePatterns, prefixRegex } from '../layout/rules';
 import { defaultRules, FILE_SUFFIX, type RuleSettings } from '../settings/settings';
+import { download } from '../export/download';
 
 type RuleKey = keyof RuleSettings;
 const RULES: { key: RuleKey; regex: boolean }[] = [
@@ -21,16 +22,6 @@ const toList = (s: string) =>
     .filter(Boolean);
 
 /** download a text file (no network: a Blob URL clicked locally) */
-export function download(name: string, text: string, type = 'application/json'): void {
-  const url = URL.createObjectURL(new Blob([text], { type }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const rules = useStore((s) => s.settings.rules);

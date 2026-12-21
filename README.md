@@ -3,9 +3,9 @@
 Offline, read-only viewer that turns a VHDL project into a hierarchical, interactive block
 diagram. It never writes to VHDL files and makes no network requests.
 
-> Status: **phase 4 of 5**: parser, model, elaboration and CLI (phase 1), the diagram viewer
-> (phase 2), hierarchy navigation (phase 3), and layout rules, colours and persistence (phase 4).
-> The problems panel, search, source view and export follow.
+> Status: **all 5 phases done**: parser, model, elaboration and CLI (phase 1), the diagram viewer
+> (phase 2), hierarchy navigation (phase 3), layout rules, colours and persistence (phase 4), and
+> the problems panel, search, source view and export (phase 5).
 
 ## Viewer
 
@@ -44,6 +44,10 @@ the top of the hierarchy panel.
 | Block colour | instance panel → **Colour**: palette or free colour, for this instance or all instances of the entity |
 | Clock domains | **View ▾ → Colours → Clock domains**: nets and blocks tinted by clock, with a legend |
 | Rules, project file | **Settings…** in the toolbar |
+| Search | `Ctrl+F` (`Cmd+F`) or **Search**: instances, entities, nets and ports of every level; `↑` `↓` `Enter` opens the level and zooms to the result |
+| Source code | right-click a block, port, pin, wire or the background → *Show instance in source*, *Show entity / port / signal declaration*; or click a `file:line` link |
+| Problems | **Problems** button in the status bar (with error / warning / note counts) |
+| Export | **Export ▾**: the current level as SVG or PNG (whole level or only the visible area), hierarchy / instances / nets as CSV |
 
 Buses are drawn thick with `[msb:lsb]` labels, open ports with a red ×, constant ties with a dot
 and the constant as label, generate frames with their header and a `×N` badge for for-generate.
@@ -77,6 +81,30 @@ width, comment, connected expression, source line). Returning to a level restore
 Limitation: with clock labels switched off, ELK's crossing minimisation decides the vertical order
 of the first layer, so a clock generator that feeds many blocks is not always forced to the top.
 
+### Problems, search, source, export (phase 5)
+
+- **Problems panel** (bottom): parse problems and skipped sections, configurations, missing entities
+  (black boxes), component vs entity mismatches (names, directions, types), unknown formals,
+  open or unassociated inputs, undriven, multi-driven and unused signals. Filter by severity,
+  category and text. Clicking a problem opens its level and selects the block, port or net.
+  A problem with nothing drawn (an unused signal) opens its source line instead.
+- **CDC hints** (optional category): a data net driven in one clock domain and read by a block
+  clocked only by another domain. Blocks with several clocks (synchronisers, async FIFOs) are
+  assumed to handle the crossing. This is a heuristic based on the clock-domain tracing of phase 4.
+- **Search** ranks exact names first, then prefixes, word starts and substrings. `*` is a wildcard,
+  and block ports also match as `instance.port`. Results can be limited to one kind or to the
+  current level.
+- **Source panel** (right, resizable): the file with syntax highlighting from the parser's own lexer
+  and line numbers, with the line marked. Every loaded file can be picked. It is read-only, like
+  the whole viewer.
+- **SVG / PNG** export the level as drawn: colours, collapsed bundles, hand placements and
+  highlights included, without blinking. The SVG embeds its styles and opens in any browser or
+  vector editor. The PNG is rendered at 2× and scaled down to stay within browser canvas limits.
+  PDF is not included; print the SVG from a browser if needed.
+- **CSV** (UTF-8 with BOM, RFC 4180 quoting): hierarchy (path, depth, instance, entity,
+  architecture, black box, generics with evaluated values, file:line), instances of all levels,
+  and nets of all levels (type, width, clock / reset, drivers, loads).
+
 ### Settings and persistence
 
 Everything you change (rules, view options, colours, hand placements, expanded bundles) is saved
@@ -97,6 +125,7 @@ npm run build:cli
 node dist-cli/vhdviz.cjs examples -o design.json      # whole folder, recursive
 node dist-cli/vhdviz.cjs a.vhd b.vhd --top my_top     # selected files, explicit top
 node dist-cli/vhdviz.cjs examples --list-tops         # top-level candidates
+node dist-cli/vhdviz.cjs examples --csv out/design    # out/design-{hierarchy,instances,nets}.csv
 ```
 
 `dist-cli/vhdviz.cjs` is a single self-contained file: on a closed network it only needs Node.js ≥ 18
@@ -121,8 +150,11 @@ src/settings       project settings: defaults, validation, .vhdviz.json format, 
 src/render         SVG diagram (memoized blocks/ports/nets), viewport (zoom/pan/fit), mini map
 src/store          app state (zustand): project, level + history, layout, highlights, selection, settings;
                    navigation.ts: hierarchy index, breadcrumb, net mapping across levels;
-                   domains.ts: clock domains traced across levels
-src/ui             toolbar + view menu, settings dialog, hierarchy tree, breadcrumb, net / instance panels
+                   domains.ts: clock domains traced across levels; problems.ts: Problems list + CDC hints;
+                   search.ts: search index and ranking
+src/export         CSV tables (shared with the CLI), standalone SVG and PNG of the diagram
+src/ui             toolbar + view / export menus, settings dialog, search, problems and source panels,
+                   context menu, hierarchy tree, breadcrumb, net / instance panels
 src/i18n           every UI string (strings.en.ts) and t()
 src/cli            vhdviz command
 ```
@@ -138,7 +170,8 @@ single-file HTML build and complicate loading from `file://`.
 ## Development
 
 ```bash
-npm test          # Vitest: lexer, evaluator, parser, elaboration, navigation, layout, rules, settings, performance
+npm test          # Vitest: lexer, evaluator, parser, elaboration, navigation, layout, rules, settings,
+                  # problems, search, highlighting, CSV, performance
 npm run typecheck
 ```
 
@@ -157,5 +190,7 @@ AXI-Lite register bank, AXI-Stream FIR with for-generate, UART); see `examples/R
 - Small labels are hidden below 45 % zoom with `visibility` (paint only, no layout).
 - Dragging a block moves its `<g>` and rewrites only the `d` of its wires each frame; the layout is
   updated once on release (≈0.35 s at 200 blocks).
+- The source panel renders only the visible lines (plus a margin), so long files scroll smoothly.
+  Search and the Problems list are computed once per elaboration (≈0.1–0.3 s at 200 blocks).
 - Tooltips are one HTML element resolved from `data-*` attributes by event delegation; SVG `<title>`
   elements would add one node per port.
