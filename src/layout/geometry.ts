@@ -2,7 +2,7 @@
 
 export const FONT_FAMILY = 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 
-export type FontRole = 'title' | 'sub' | 'port' | 'label' | 'glue' | 'pin' | 'frame';
+export type FontRole = 'title' | 'sub' | 'port' | 'label' | 'glue' | 'pin' | 'frame' | 'generic';
 
 export const FONTS: Record<FontRole, { size: number; weight: number; style: 'normal' | 'italic'; css: string }> = {
   title: mk(12, 600),
@@ -12,6 +12,7 @@ export const FONTS: Record<FontRole, { size: number; weight: number; style: 'nor
   glue: mk(10, 400),
   pin: mk(11, 500),
   frame: mk(11, 600),
+  generic: mk(10, 400),
 };
 
 function mk(size: number, weight: number, style: 'normal' | 'italic' = 'normal') {
@@ -27,6 +28,7 @@ const APPROX_EM: Record<FontRole, number> = {
   glue: 0.56,
   pin: 0.58,
   frame: 0.6,
+  generic: 0.56,
 };
 
 export type Measure = (text: string, role: FontRole) => number;
@@ -66,4 +68,6 @@ export const G = {
   labelH: 13,
   maxLabelChars: 42,
   frame: { padTop: 28, pad: 14 },
+  /** generic rows between the block header and the ports */
+  generic: { pitch: 13, padTop: 3, padBottom: 3, maxChars: 34 },
 };

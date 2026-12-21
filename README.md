@@ -3,8 +3,9 @@
 Offline, read-only viewer that turns a VHDL project into a hierarchical, interactive block
 diagram. It never writes to VHDL files and makes no network requests.
 
-> Status: **phase 2 of 5** — parser, model, elaboration and CLI (phase 1) plus the single-level
-> diagram viewer (phase 2). Hierarchy navigation, layout rules, persistence and export follow.
+> Status: **phase 3 of 5** — parser, model, elaboration and CLI (phase 1), the diagram viewer
+> (phase 2) and hierarchy navigation (phase 3). Layout rules, colours, persistence, the problems
+> panel, search, source view and export follow.
 
 ## Viewer
 
@@ -20,10 +21,18 @@ npm run dev          # development server
 - `dist/` — the same app as separate files, for serving from any static web server (browsers block
   ES modules loaded from `file://`, so use `dist-single` for local files).
 
-Open **files** or a **folder** (sub-folders included) with `.vhd` / `.vhdl`, or load the built-in example.
+Open **files** or a **folder** (sub-folders included) with `.vhd` / `.vhdl`, drop files or folders
+onto the window, or load the built-in example. If several entities could be the top, choose one at
+the top of the hierarchy panel.
 
 | Action | How |
 | --- | --- |
+| Open a lower level | double-click a block, click it in the **hierarchy** tree, or select it and press `Enter` |
+| Go back / up | `←` / `↑` in the breadcrumb bar, `Backspace` or `Alt+←` / `Alt+↑`; breadcrumb entries jump directly |
+| Follow a net down | double-click a block's port, or **↘ into …** in the net panel: opens the block and lights the net inside |
+| Follow a net up | double-click a border pin, or **↗ up to …** in the net panel |
+| Instance details | click a block: entity, architecture, source line, all generics (defaults faded), ports |
+| Generics on blocks | toolbar **Generics**: hidden / set in the generic map / all (defaults faded) |
 | Zoom / pan | mouse wheel (zooms at the cursor) / drag; `+` `-`; `F` or **Fit**; mini map: click or drag |
 | Highlight a net | click a wire, a net label or a port; the net blinks, then stays lit |
 | More nets, other colours | `Ctrl`+click (`Cmd` on macOS); remove one from the chips in the net panel |
@@ -33,7 +42,10 @@ Open **files** or a **folder** (sub-folders included) with `.vhd` / `.vhdl`, or 
 
 Buses are drawn thick with `[msb:lsb]` labels, open ports with a red ×, constant ties with a dot
 and the constant as label, generate frames with their header and a `×N` badge for for-generate.
-Until phase 3 adds the hierarchy tree, the **Level** selector switches between hierarchy levels.
+Blocks with a level below carry a small stacked-sheets mark. Black boxes (IP cores, missing
+entities) are dashed and cannot be opened. The generic values a level was elaborated with are listed
+in a collapsible card over the diagram. Hovering a port, pin, block or wire shows a tooltip (type,
+width, comment, connected expression, source line). Returning to a level restores its last view.
 
 Layout runs in a Web Worker (elkjs, layered). Levels above 80 nodes use faster ELK settings, and a
 level whose driver→load chain is deeper than 24 blocks is wrapped into rows instead of one endless strip.
@@ -65,8 +77,9 @@ src/elaborate      library index, binding, top detection, generic propagation,
 src/frontends.ts   file extension -> language frontend (add Verilog here later)
 src/layout         LevelView -> ELK graph (geometry, port sides/order), worker, ELK result -> DiagramLayout
 src/render         SVG diagram (memoized blocks/ports/nets), viewport (zoom/pan/fit), mini map
-src/store          app state (zustand): project, current level, layout, highlights
-src/ui             toolbar, net panel, app shell
+src/store          app state (zustand): project, level + history, layout, highlights, selection;
+                   navigation.ts: hierarchy index, breadcrumb, net mapping across levels
+src/ui             toolbar, hierarchy tree, breadcrumb, net / instance panels, app shell
 src/i18n           every UI string (strings.en.ts) and t()
 src/cli            vhdviz command
 ```
@@ -82,7 +95,7 @@ single-file HTML build and complicate loading from `file://`.
 ## Development
 
 ```bash
-npm test          # Vitest: lexer, evaluator, parser, elaboration, layout, performance
+npm test          # Vitest: lexer, evaluator, parser, elaboration, navigation, layout, performance
 npm run typecheck
 ```
 
@@ -99,3 +112,5 @@ AXI-Lite register bank, AXI-Stream FIR with for-generate, UART); see `examples/R
   zoom gesture is previewed as a CSS transform of the `<svg>` box and the real scale is applied once
   the gesture pauses (140 ms). Pans always go straight to the SVG transform.
 - Small labels are hidden below 45 % zoom with `visibility` (paint only, no layout).
+- Tooltips are one HTML element resolved from `data-*` attributes by event delegation; SVG `<title>`
+  elements would add one node per port.

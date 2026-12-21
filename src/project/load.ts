@@ -14,14 +14,44 @@ export interface Project {
 
 let nextId = 1;
 
-export async function readFiles(list: Iterable<File>): Promise<SourceFile[]> {
+/** a file with the path it had inside the picked / dropped folder */
+export interface PickedFile {
+  file: File;
+  path: string;
+}
+
+export async function readFiles(list: Iterable<PickedFile>): Promise<SourceFile[]> {
   const out: SourceFile[] = [];
-  for (const f of list) {
-    const path = (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name;
+  for (const { file, path } of list) {
     if (!isHdlFile(path)) continue;
-    out.push({ path, text: decodeSource(new Uint8Array(await f.arrayBuffer())) });
+    out.push({ path, text: decodeSource(new Uint8Array(await file.arrayBuffer())) });
   }
   out.sort((a, b) => a.path.localeCompare(b.path));
+  return out;
+}
+
+/** files and folders (recursively) from a drop event; uses the File System entries API where available */
+export async function droppedFiles(dt: DataTransfer): Promise<PickedFile[]> {
+  const entries = Array.from(dt.items ?? [])
+    .map((it) => (it.kind === 'file' ? it.webkitGetAsEntry?.() : null))
+    .filter((e): e is FileSystemEntry => !!e);
+  if (!entries.length) return Array.from(dt.files, (file) => ({ file, path: file.name }));
+  const out: PickedFile[] = [];
+  const walk = async (entry: FileSystemEntry, prefix: string): Promise<void> => {
+    if (entry.isFile) {
+      const file = await new Promise<File>((res, rej) => (entry as FileSystemFileEntry).file(res, rej));
+      out.push({ file, path: prefix + entry.name });
+    } else if (entry.isDirectory) {
+      const reader = (entry as FileSystemDirectoryEntry).createReader();
+      // readEntries returns the listing in batches until it returns an empty one
+      for (;;) {
+        const batch = await new Promise<FileSystemEntry[]>((res, rej) => reader.readEntries(res, rej));
+        if (!batch.length) break;
+        for (const e of batch) await walk(e, `${prefix}${entry.name}/`);
+      }
+    }
+  };
+  for (const e of entries) await walk(e, '');
   return out;
 }
 

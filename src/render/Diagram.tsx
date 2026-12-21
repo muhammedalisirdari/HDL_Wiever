@@ -4,14 +4,16 @@
  * highlight changes only re-render the memoized elements whose color changed.
  */
 import { memo, useEffect, useMemo, useRef } from 'react';
-import type { BlockNode, BlockPort, LevelView } from '../model/types';
-import type { DEdge, DFrame, DiagramLayout, DNode, DPort } from '../layout/types';
+import type { BlockNode, BlockPort, LevelView, Net } from '../model/types';
+import type { DEdge, DFrame, DiagramLayout, DNode, DPort, LayoutOptions } from '../layout/types';
 import { G } from '../layout/geometry';
-import { glueTitle } from '../layout/buildElkGraph';
+import { BOUNDARY, genericRows, glueTitle } from '../layout/buildElkGraph';
 import { t } from '../i18n';
 import { useStore, type Highlight } from '../store/store';
+import { hierarchyIndex } from '../store/navigation';
 import { viewport, type View } from './viewport';
 import { Minimap } from './Minimap';
+import { Tooltip, type TipLookups } from './Tooltip';
 
 type Hl = { color: string; blink: string } | undefined;
 
@@ -75,13 +77,11 @@ const TieMark = ({ p }: { p: DPort }) => {
 
 const BlockPortView = memo(function BlockPortView({
   p,
-  bp,
   node,
   glue,
   hl,
 }: {
   p: DPort;
-  bp?: BlockPort;
   node: DNode;
   glue: boolean;
   hl: Hl;
@@ -95,8 +95,12 @@ const BlockPortView = memo(function BlockPortView({
   const hw = p.side === 'W' ? mid - outer : outer - mid;
   const cls = `port ${p.side} ${p.isBus ? 'bus' : 'bit'}${p.tie ? ` tied ${p.tie.kind}` : ''}${hl ? ` hl ${hl.blink}` : ''}`;
   return (
-    <g className={cls} data-nets={p.nets.join(' ') || undefined} style={hl ? ({ '--hl': hl.color } as React.CSSProperties) : undefined}>
-      <title>{portTitle(bp)}</title>
+    <g
+      className={cls}
+      data-port={p.name}
+      data-nets={p.nets.join(' ') || undefined}
+      style={hl ? ({ '--hl': hl.color } as React.CSSProperties) : undefined}
+    >
       <rect className="phit" x={hx} y={p.y - rowH / 2 - 2} width={Math.max(0, hw)} height={rowH} />
       <PortGlyph p={p} nodeX={node.x} nodeW={node.w} />
       <text className={glue ? 'gname' : 'pname'} x={inner} y={p.y + 3.8} textAnchor={p.side === 'W' ? 'start' : 'end'}>
@@ -113,29 +117,14 @@ const BlockPortView = memo(function BlockPortView({
   );
 });
 
-function portTitle(bp?: BlockPort): string {
-  if (!bp) return '';
-  const parts = [`${bp.name} : ${bp.dir} ${bp.type}`];
-  if (bp.widthLabel) parts.push(`width ${bp.widthLabel}${bp.width ? ` (${bp.width} bits)` : ''}`);
-  if (bp.default !== undefined) parts.push(`default ${bp.default}`);
-  if (bp.comment) parts.push(`-- ${bp.comment}`);
-  if (bp.actuals.length) parts.push(`=> ${bp.actuals.join(', ')}`);
-  if (bp.loc) parts.push(`${bp.loc.file}:${bp.loc.line}`);
-  return parts.join('\n');
-}
-
 // ---------------------------------------------------------------- nodes
 
-const BlockBody = memo(function BlockBody({ node, block }: { node: DNode; block: BlockNode }) {
+const BlockBody = memo(function BlockBody({ node, block, generics }: { node: DNode; block: BlockNode; generics?: LayoutOptions['generics'] }) {
   const glue = block.kind === 'glue';
   const sub = block.arch ? `${block.entity} (${block.arch})` : block.entity;
+  const rows = genericRows(block, generics);
   return (
     <g className="body">
-      <title>
-        {glue
-          ? `${block.label ? block.label + ': ' : ''}${block.text ?? block.entity}${block.loc ? `\n${block.loc.file}:${block.loc.line}` : ''}`
-          : `${block.label} : ${sub}${block.isBlackBox ? ` (${t('level.blackBox')})` : ''}${block.loc ? `\n${block.loc.file}:${block.loc.line}` : ''}`}
-      </title>
       <rect className="frame-rect" x={node.x} y={node.y} width={node.w} height={node.h} rx={glue ? 2 : 3} />
       {glue ? (
         <text className="gtitle" x={node.x + node.w / 2} y={node.y + 11.5} textAnchor="middle">
@@ -155,11 +144,30 @@ const BlockBody = memo(function BlockBody({ node, block }: { node: DNode; block:
               {t('level.blackBox')}
             </text>
           )}
+          {block.childPath && <ChildMark x={node.x + node.w - 17} y={node.y + 5} />}
+          {rows.map((g, i) => (
+            <text
+              key={i}
+              className={`gen${g.isDefault ? ' default' : ''}${g.missing ? ' missing' : ''}`}
+              x={node.x + G.padX}
+              y={node.y + G.headerH + G.generic.padTop + i * G.generic.pitch + 9.5}
+            >
+              {g.text}
+            </text>
+          ))}
         </>
       )}
     </g>
   );
 });
+
+/** "has a level below" marker: two stacked sheets */
+const ChildMark = ({ x, y }: { x: number; y: number }) => (
+  <g className="childmark">
+    <rect x={x + 3} y={y} width={10} height={8} rx={1} />
+    <rect x={x} y={y + 3} width={10} height={8} rx={1} />
+  </g>
+);
 
 const nodeClass = (block: BlockNode) => `node ${block.kind === 'glue' ? 'glue' : 'block'}${block.isBlackBox ? ' blackbox' : ''}`;
 
@@ -170,20 +178,21 @@ const BlockView = memo(function BlockView({
   ports,
   hls,
   body = true,
+  generics,
 }: {
   node: DNode;
   block: BlockNode;
   ports: DPort[];
   hls?: Hl[];
   body?: boolean;
+  generics?: LayoutOptions['generics'];
 }) {
   const glue = block.kind === 'glue';
-  const bpByName = new Map(block.ports.map((p) => [p.name, p]));
   return (
     <g className={nodeClass(block)} data-block={block.id}>
-      {body && <BlockBody node={node} block={block} />}
+      {body && <BlockBody node={node} block={block} generics={generics} />}
       {ports.map((p, i) => (
-        <BlockPortView key={p.id} p={p} bp={bpByName.get(p.name)} node={node} glue={glue} hl={hls?.[i]} />
+        <BlockPortView key={p.id} p={p} node={node} glue={glue} hl={hls?.[i]} />
       ))}
     </g>
   );
@@ -202,10 +211,10 @@ const PinView = memo(function PinView({ node, port, bp, hl }: { node: DNode; por
   return (
     <g
       className={`node pin ${node.dir}${hl ? ` hl ${hl.blink}` : ''}`}
+      data-pin={node.ref}
       data-nets={port?.nets.join(' ') || undefined}
       style={hl ? ({ '--hl': hl.color } as React.CSSProperties) : undefined}
     >
-      <title>{portTitle(bp)}</title>
       <path className="pinshape" d={d} />
       <text className="pinname" x={textX} y={m + 3.8} textAnchor="middle">
         {node.ref}
@@ -237,9 +246,15 @@ const FrameView = memo(function FrameView({ f }: { f: DFrame }) {
 
 // ---------------------------------------------------------------- diagram
 
+/** last view of every level shown, so Back / Up return to where the user was */
+const savedViews = new Map<string, View>();
+
 export function Diagram({ layout, level }: { layout: DiagramLayout; level: LevelView }) {
   const highlights = useStore((s) => s.highlights);
   const highlightNet = useStore((s) => s.highlightNet);
+  const selectedBlock = useStore((s) => s.selectedBlock);
+  const pendingFocus = useStore((s) => s.pendingFocus);
+  const project = useStore((s) => s.project);
   const svgRef = useRef<SVGSVGElement>(null);
   const gRef = useRef<SVGGElement>(null);
   const ovRef = useRef<SVGGElement>(null);
@@ -249,14 +264,23 @@ export function Diagram({ layout, level }: { layout: DiagramLayout; level: Level
   const data = useMemo(() => {
     const blocks = new Map(level.blocks.map((b) => [b.id, b]));
     const pins = new Map(level.ports.map((p) => [p.name, p]));
+    const nets = new Map(level.nets.map((n) => [n.id, n]));
     const portsByNode = new Map<string, DPort[]>();
     for (const p of layout.ports) {
       const l = portsByNode.get(p.nodeId) ?? [];
       l.push(p);
       portsByNode.set(p.nodeId, l);
     }
-    return { blocks, pins, portsByNode };
+    return { blocks, pins, nets, portsByNode };
   }, [layout, level]);
+
+  const tip = useMemo((): TipLookups => {
+    const ix = hierarchyIndex(project?.result.hierarchy);
+    const parent = ix.parent.get(level.path);
+    const pn = parent ? ix.nodes.get(parent) : undefined;
+    const parentLabel = pn ? (ix.parent.has(pn.path) ? pn.instLabel : pn.entity) : undefined;
+    return { ...data, level, parentLabel };
+  }, [data, level, project]);
 
   const hlMap = useMemo(() => {
     const m = new Map<string, Hl>();
@@ -264,17 +288,26 @@ export function Diagram({ layout, level }: { layout: DiagramLayout; level: Level
     return m;
   }, [highlights]);
 
-  // fit when a new level is shown
-  const fittedFor = useRef<string>('');
+  // a newly shown level: focus the followed port, else restore the last view of it, else fit
+  const viewKey = `${project?.id}:${layout.path}`;
+  const shownFor = useRef<string>('');
   useEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
     viewport.setSize(el.clientWidth, el.clientHeight);
-    if (fittedFor.current !== layout.path) {
-      fittedFor.current = layout.path;
-      viewport.fit({ x: 0, y: 0, w: layout.width, h: layout.height });
+    const focus = useStore.getState().pendingFocus;
+    if (focus && focus.path === layout.path) {
+      const r = portRect(layout, focus.block, focus.port);
+      if (r) viewport.focus(r, 1);
+      useStore.getState().clearPendingFocus();
+    } else if (shownFor.current !== viewKey) {
+      const saved = savedViews.get(viewKey);
+      if (saved) viewport.set(saved);
+      else viewport.fit({ x: 0, y: 0, w: layout.width, h: layout.height });
     }
-  }, [layout]);
+    shownFor.current = viewKey;
+  }, [layout, viewKey, pendingFocus]);
+  useEffect(() => () => void savedViews.set(viewKey, viewport.view), [viewKey]);
 
   // Apply the viewport imperatively. Pans go straight to the SVG transform. Changing the SVG scale makes
   // Chrome re-lay out every text node (~0.3 s at 200 blocks), so on big levels a zoom is previewed as a
@@ -358,10 +391,32 @@ export function Diagram({ layout, level }: { layout: DiagramLayout; level: Level
     const d = drag.current;
     drag.current = null;
     wrapRef.current?.classList.remove('panning');
-    if (!d || d.moved) return;
-    const target = (e.target as Element).closest('[data-nets]');
+    if (!d || d.moved || e.button !== 0) return;
+    const el = e.target as Element;
+    const target = el.closest('[data-nets]');
     const nets = target?.getAttribute('data-nets')?.split(' ').filter(Boolean);
-    if (nets?.length) highlightNet(nets[0], e.ctrlKey || e.metaKey);
+    if (nets?.length) {
+      highlightNet(nets[0], e.ctrlKey || e.metaKey);
+      return;
+    }
+    // block body (not a port): show the instance in the details panel; empty canvas: deselect
+    const block = el.closest('[data-block]')?.getAttribute('data-block') ?? undefined;
+    useStore.getState().selectBlock(block);
+  };
+  // double-click: block -> open its level; block port -> follow the net into it; border pin -> follow up
+  const onDoubleClick = (e: React.MouseEvent) => {
+    const el = e.target as Element;
+    const st = useStore.getState();
+    const pin = el.closest('[data-pin]')?.getAttribute('data-pin');
+    if (pin) {
+      st.followUp(pin);
+      return;
+    }
+    const blockId = el.closest('[data-block]')?.getAttribute('data-block');
+    const block = blockId ? data.blocks.get(blockId) : undefined;
+    if (!block?.childPath) return;
+    const port = el.closest('[data-port]')?.getAttribute('data-port');
+    if (!(port && st.followInto(block.id, port))) st.setLevel(block.childPath);
   };
 
   const hasHl = highlights.length > 0;
@@ -377,6 +432,7 @@ export function Diagram({ layout, level }: { layout: DiagramLayout; level: Level
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={() => (drag.current = null)}
+      onDoubleClick={onDoubleClick}
     >
       <svg ref={svgRef} className="diagram">
         <defs>
@@ -385,17 +441,19 @@ export function Diagram({ layout, level }: { layout: DiagramLayout; level: Level
           </pattern>
         </defs>
         <g ref={gRef}>
-          <BaseLayer layout={layout} data={data} />
+          <BaseLayer layout={layout} data={data} generics={layout.options?.generics} />
         </g>
       </svg>
       {/* both layers stay mounted so showing a highlight does not rebuild the compositor layer tree */}
       <div className={`veil${hasHl ? ' on' : ''}`} />
       <svg ref={ovSvgRef} className="diagram overlay" aria-hidden="true">
         <g ref={ovRef} transform={transformOf(viewport.view)}>
-          {hasHl && <HighlightLayer layout={layout} data={data} hlMap={hlMap} />}
+          {hasHl && <HighlightLayer layout={layout} data={data} hlMap={hlMap} generics={layout.options?.generics} />}
+          {selectedBlock && <Selection layout={layout} id={selectedBlock} />}
         </g>
       </svg>
       <Minimap layout={layout} />
+      <Tooltip host={wrapRef} lookups={tip} />
     </div>
   );
 }
@@ -403,7 +461,15 @@ export function Diagram({ layout, level }: { layout: DiagramLayout; level: Level
 interface Lookups {
   blocks: Map<string, BlockNode>;
   pins: Map<string, BlockPort>;
+  nets: Map<string, Net>;
   portsByNode: Map<string, DPort[]>;
+}
+
+/** outline of the selected block (drawn in the overlay so the base layer stays untouched) */
+function Selection({ layout, id }: { layout: DiagramLayout; id: string }) {
+  const n = layout.nodes.find((x) => x.id === `b:${id}`);
+  if (!n) return null;
+  return <rect className="selection" x={n.x - 3} y={n.y - 3} width={n.w + 6} height={n.h + 6} rx={5} />;
 }
 
 /** levels with more ports + edges than this preview zooms with CSS (see the viewport effect) */
@@ -412,7 +478,15 @@ const ZOOM_COMMIT_MS = 140;
 
 const transformOf = (v: View) => `translate(${v.x},${v.y}) scale(${v.k})`;
 
-const BaseLayer = memo(function BaseLayer({ layout, data }: { layout: DiagramLayout; data: Lookups }) {
+const BaseLayer = memo(function BaseLayer({
+  layout,
+  data,
+  generics,
+}: {
+  layout: DiagramLayout;
+  data: Lookups;
+  generics?: LayoutOptions['generics'];
+}) {
   return (
     <>
       <g className="frames">
@@ -430,14 +504,24 @@ const BaseLayer = memo(function BaseLayer({ layout, data }: { layout: DiagramLay
           const ports = data.portsByNode.get(n.id) ?? EMPTY_PORTS;
           if (n.kind === 'pin') return <PinView key={n.id} node={n} port={ports[0]} bp={data.pins.get(n.ref)} hl={undefined} />;
           const block = data.blocks.get(n.ref);
-          return block ? <BlockView key={n.id} node={n} block={block} ports={ports} /> : null;
+          return block ? <BlockView key={n.id} node={n} block={block} ports={ports} generics={generics} /> : null;
         })}
       </g>
     </>
   );
 });
 
-function HighlightLayer({ layout, data, hlMap }: { layout: DiagramLayout; data: Lookups; hlMap: Map<string, Hl> }) {
+function HighlightLayer({
+  layout,
+  data,
+  hlMap,
+  generics,
+}: {
+  layout: DiagramLayout;
+  data: Lookups;
+  hlMap: Map<string, Hl>;
+  generics?: LayoutOptions['generics'];
+}) {
   const portHl = (p: DPort): Hl => {
     for (let i = p.nets.length - 1; i >= 0; i--) {
       const h = hlMap.get(p.nets[i]);
@@ -466,7 +550,7 @@ function HighlightLayer({ layout, data, hlMap }: { layout: DiagramLayout; data: 
     if (!block) continue;
     bodies.push(
       <g key={n.id} className={nodeClass(block)}>
-        <BlockBody node={n} block={block} />
+        <BlockBody node={n} block={block} generics={generics} />
       </g>,
     );
     nodes.push(<BlockView key={n.id} node={n} block={block} ports={lit} hls={hls} body={false} />);
@@ -490,7 +574,7 @@ const EMPTY_PORTS: DPort[] = [];
 
 /** world rect of a block port / pin, used to focus the viewport */
 export function portRect(layout: DiagramLayout, block: string, port: string): { x: number; y: number; w: number; h: number } | undefined {
-  const nid = block === '@boundary' ? `p:${port}` : `b:${block}`;
+  const nid = block === BOUNDARY ? `p:${port}` : `b:${block}`;
   const node = layout.nodes.find((n) => n.id === nid);
   if (!node) return undefined;
   const p = layout.ports.find((x) => x.nodeId === nid && x.name === port);

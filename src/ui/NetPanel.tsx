@@ -3,6 +3,7 @@ import { currentLevel, useStore } from '../store/store';
 import type { Connection, LevelView, Net } from '../model/types';
 import { viewport } from '../render/viewport';
 import { portRect } from '../render/Diagram';
+import { hierarchyIndex } from '../store/navigation';
 
 function endpointName(level: LevelView, c: Connection): { who: string; kind?: string } {
   if (c.block === '@boundary') return { who: c.port, kind: t('net.boundary') };
@@ -14,14 +15,20 @@ function endpointName(level: LevelView, c: Connection): { who: string; kind?: st
 
 function ConnList({ title, list, level, net }: { title: string; list: Connection[]; level: LevelView; net: Net }) {
   const layout = useStore((s) => s.layout);
-  const focusNet = useStore((s) => s.focusNet);
+  const project = useStore((s) => s.project);
+  const { focusNet, followInto, followUp } = useStore.getState();
   if (!list.length) return null;
+  const ix = hierarchyIndex(project?.result.hierarchy);
+  const parent = ix.parent.get(level.path);
+  const parentNode = parent ? ix.nodes.get(parent) : undefined;
+  const parentLabel = parentNode ? (ix.parent.has(parentNode.path) ? parentNode.instLabel : parentNode.entity) : undefined;
   return (
     <section>
       <h4>{title}</h4>
       <ul className="conns">
         {list.map((c, i) => {
           const { who, kind } = endpointName(level, c);
+          const child = c.block === '@boundary' ? undefined : level.blocks.find((b) => b.id === c.block && b.childPath);
           return (
             <li key={i}>
               <button
@@ -36,6 +43,20 @@ function ConnList({ title, list, level, net }: { title: string; list: Connection
                 {kind && <span className="kind">{kind}</span>}
                 {c.expr && c.expr !== net.name && <span className="expr">{c.expr}</span>}
               </button>
+              {child && (
+                <button
+                  className="follow"
+                  title={t('net.followIntoTitle', { block: child.label, port: c.port })}
+                  onClick={() => followInto(child.id, c.port)}
+                >
+                  ↘ {t('net.followInto', { block: child.label })}
+                </button>
+              )}
+              {c.block === '@boundary' && parentLabel && (
+                <button className="follow" title={t('net.followUpTitle', { port: c.port })} onClick={() => followUp(c.port)}>
+                  ↗ {t('net.followUp', { block: parentLabel })}
+                </button>
+              )}
             </li>
           );
         })}
@@ -52,7 +73,7 @@ export function NetPanel() {
   const nets = new Map(level.nets.map((n) => [n.id, n]));
   const active = highlights.length ? nets.get(highlights[highlights.length - 1].net) : undefined;
   return (
-    <aside className="panel right">
+    <>
       <h3>{t('net.title')}</h3>
       {!active && <p className="hint">{t('net.none')}</p>}
       {highlights.length > 1 && (
@@ -78,7 +99,7 @@ export function NetPanel() {
           {t('net.clear')}
         </button>
       )}
-    </aside>
+    </>
   );
 }
 

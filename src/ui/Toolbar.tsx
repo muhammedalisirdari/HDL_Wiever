@@ -1,31 +1,29 @@
 import { useRef } from 'react';
 import { t } from '../i18n';
-import { levelList, useStore } from '../store/store';
+import { useStore, type GenericsMode } from '../store/store';
 import { viewport } from '../render/viewport';
-import { exampleFiles, readFiles } from '../project/load';
+import { exampleFiles, readFiles, type PickedFile } from '../project/load';
+
+const GENERICS_MODES: GenericsMode[] = ['off', 'changed', 'all'];
 
 export function Toolbar() {
   const project = useStore((s) => s.project);
-  const levelPath = useStore((s) => s.levelPath);
   const showGlue = useStore((s) => s.showGlue);
+  const showTree = useStore((s) => s.showTree);
+  const genericsMode = useStore((s) => s.genericsMode);
   const layout = useStore((s) => s.layout);
-  const { loadSources, setLevel, setTop, setShowGlue, setMessage } = useStore.getState();
+  const { loadSources, setShowGlue, setShowTree, setGenericsMode } = useStore.getState();
   const filesRef = useRef<HTMLInputElement>(null);
   const dirRef = useRef<HTMLInputElement>(null);
 
-  const onFiles = async (list: FileList | null, name: string) => {
+  const onFiles = (list: FileList | null, name: string) => {
     if (!list?.length) return;
-    const files = await readFiles(Array.from(list));
-    if (!files.length) {
-      setMessage(t('status.noVhdl'));
-      return;
-    }
-    const root = files[0].path.includes('/') ? files[0].path.split('/')[0] : name;
-    loadSources(root, files);
+    void loadPicked(
+      Array.from(list, (file): PickedFile => ({ file, path: (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name })),
+      name,
+    );
   };
 
-  const levels = levelList(project?.result.hierarchy);
-  const tops = project?.result.design.tops ?? [];
   const fit = () => layout && viewport.fit({ x: 0, y: 0, w: layout.width, h: layout.height }, true);
 
   return (
@@ -41,7 +39,7 @@ export function Toolbar() {
         accept=".vhd,.vhdl,.vho,.vht"
         hidden
         onChange={(e) => {
-          void onFiles(e.target.files, 'files');
+          onFiles(e.target.files, 'files');
           e.target.value = '';
         }}
       />
@@ -51,31 +49,27 @@ export function Toolbar() {
         hidden
         {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
         onChange={(e) => {
-          void onFiles(e.target.files, 'folder');
+          onFiles(e.target.files, 'folder');
           e.target.value = '';
         }}
       />
       {project && (
         <>
           <span className="sep" />
-          {tops.length > 1 && (
-            <label>
-              {t('toolbar.top')}{' '}
-              <select value={project.result.hierarchy?.entity.toLowerCase()} onChange={(e) => setTop(e.target.value)}>
-                {tops.map((k) => (
-                  <option key={k} value={k}>
-                    {project.result.design.entities[k]?.name ?? k}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <label>
-            {t('toolbar.level')}{' '}
-            <select value={levelPath} onChange={(e) => setLevel(e.target.value)}>
-              {levels.map((l) => (
-                <option key={l.path} value={l.path}>
-                  {'\u00a0\u00a0'.repeat(l.depth) + l.label}
+          <button
+            className={showTree ? 'on' : undefined}
+            aria-pressed={showTree}
+            onClick={() => setShowTree(!showTree)}
+            title={t('toolbar.treeTitle')}
+          >
+            {t('toolbar.tree')}
+          </button>
+          <label title={t('toolbar.genericsTitle')}>
+            {t('toolbar.generics')}{' '}
+            <select value={genericsMode} onChange={(e) => setGenericsMode(e.target.value as GenericsMode)}>
+              {GENERICS_MODES.map((m) => (
+                <option key={m} value={m}>
+                  {t(`toolbar.generics.${m}`)}
                 </option>
               ))}
             </select>
@@ -97,4 +91,16 @@ export function Toolbar() {
       )}
     </header>
   );
+}
+
+/** read picked or dropped files, then load them as a project */
+export async function loadPicked(list: PickedFile[], name: string): Promise<void> {
+  const { loadSources, setMessage } = useStore.getState();
+  const files = await readFiles(list);
+  if (!files.length) {
+    setMessage(t('status.noVhdl'));
+    return;
+  }
+  const root = files[0].path.includes('/') ? files[0].path.split('/')[0] : name;
+  loadSources(root, files);
 }

@@ -5,7 +5,7 @@
  * own entity ports become pin nodes constrained to the first / last layer.
  */
 import type { ElkExtendedEdge, ElkLabel, ElkNode, ElkPort } from 'elkjs/lib/elk-api';
-import type { BlockNode, BlockPort, LevelView, PortDir } from '../model/types';
+import type { BlockNode, BlockPort, GenericValue, LevelView, PortDir } from '../model/types';
 import { G, type Measure } from './geometry';
 import type { LayoutOptions, Side } from './types';
 
@@ -39,16 +39,39 @@ export function glueTitle(b: BlockNode): string {
   return b.entity;
 }
 
+export interface GenericRow {
+  text: string;
+  isDefault: boolean;
+  missing?: boolean;
+}
+
+/** generic lines drawn inside an instance block for the given mode (shared by layout and render) */
+export function genericRows(b: BlockNode, mode: LayoutOptions['generics'] = 'off'): GenericRow[] {
+  if (b.kind === 'glue' || mode === 'off') return [];
+  const list: GenericValue[] = mode === 'all' ? b.generics : b.generics.filter((g) => !g.isDefault);
+  return list.map((g) => ({
+    text: truncate(`${g.name} = ${g.missing ? '?' : g.text}`, G.generic.maxChars),
+    isDefault: g.isDefault,
+    missing: g.missing,
+  }));
+}
+
+/** height of the generic section (0 when there are no rows) */
+export const genericsHeight = (rows: number) => (rows ? G.generic.padTop + rows * G.generic.pitch + G.generic.padBottom : 0);
+
 export interface BlockGeometry {
   w: number;
   h: number;
+  /** generic rows and the y (relative to node top) where the port rows start */
+  generics: GenericRow[];
+  portsTop: number;
   west: BlockPort[];
   east: BlockPort[];
   /** y of the center of port row i (relative to node top) */
   rowY: (i: number) => number;
 }
 
-export function blockGeometry(b: BlockNode, measure: Measure): BlockGeometry {
+export function blockGeometry(b: BlockNode, measure: Measure, mode?: LayoutOptions['generics']): BlockGeometry {
   const glue = b.kind === 'glue';
   const west = b.ports.filter((p) => sideOf(p.dir) === 'W');
   const east = b.ports.filter((p) => sideOf(p.dir) === 'E');
@@ -59,14 +82,17 @@ export function blockGeometry(b: BlockNode, measure: Measure): BlockGeometry {
     const title = glueTitle(b);
     const w = Math.max(G.glue.minW, measure(title, 'glue') + 2 * G.padX, maxW(west) + maxW(east) + 16 + 2 * 4);
     const h = G.glue.headerH + rows * G.glue.pitch + G.glue.padBottom;
-    return { w, h, west, east, rowY: (i) => G.glue.headerH + i * G.glue.pitch + G.glue.pitch / 2 };
+    return { w, h, west, east, generics: [], portsTop: G.glue.headerH, rowY: (i) => G.glue.headerH + i * G.glue.pitch + G.glue.pitch / 2 };
   }
+  const generics = genericRows(b, mode);
+  const genW = generics.reduce((m, g) => Math.max(m, measure(g.text, 'generic')), 0) + 2 * G.padX;
+  const portsTop = G.headerH + genericsHeight(generics.length);
   const sub = b.arch ? `${b.entity} (${b.arch})` : b.entity;
   const titleW = Math.max(measure(b.label, 'title'), measure(sub, 'sub')) + 2 * G.padX;
   const portsW = maxW(west) + maxW(east) + G.innerGap + 2 * G.padX;
-  const w = Math.max(G.minBlockW, titleW, portsW);
-  const h = G.headerH + rows * G.pitch + G.padBottom;
-  return { w, h, west, east, rowY: (i) => G.headerH + i * G.pitch + G.pitch / 2 };
+  const w = Math.max(G.minBlockW, titleW, portsW, genW);
+  const h = portsTop + rows * G.pitch + G.padBottom;
+  return { w, h, west, east, generics, portsTop, rowY: (i) => portsTop + i * G.pitch + G.pitch / 2 };
 }
 
 export function pinGeometry(p: BlockPort, measure: Measure): { w: number; h: number } {
@@ -177,7 +203,7 @@ export function buildElkGraph(level: LevelView, opts: LayoutOptions, measure: Me
 
   // blocks
   for (const b of visible) {
-    const g = blockGeometry(b, measure);
+    const g = blockGeometry(b, measure, opts.generics);
     const id = nodeId.block(b.id);
     const ports: ElkPort[] = [];
     const add = (p: BlockPort, i: number, side: Side) => {

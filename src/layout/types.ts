@@ -67,8 +67,12 @@ export interface DiagramLayout {
   frames: DFrame[];
   /** time spent in ELK (ms) */
   elkMs?: number;
+  /** options the layout was computed with (render draws generic rows to match) */
+  options?: LayoutOptions;
 }
 
 export interface LayoutOptions {
   showGlue: boolean;
+  /** generic values inside instance blocks: none, only those set in the generic map, or all */
+  generics?: 'off' | 'changed' | 'all';
 }

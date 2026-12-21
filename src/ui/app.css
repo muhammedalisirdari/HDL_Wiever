@@ -46,9 +46,12 @@ button.link:hover { text-decoration: underline; background: none; }
 /* ---------------- layout */
 /* Absolute panes with fixed insets on purpose: in a content-sized grid, every change of the net panel
    re-measured the diagram and forced a full relayout of its SVG (hundreds of ms on big levels). */
-.main { position: relative; min-height: 0; --right-w: 300px; }
+.main { position: relative; min-height: 0; --right-w: 300px; --left-w: 250px; --crumbs-h: 31px; }
 .center { position: absolute; inset: 0; overflow: hidden; contain: strict; }
 .main.with-right .center { right: var(--right-w); }
+.main.with-left .center { left: var(--left-w); }
+.stage { position: absolute; inset: 0; overflow: hidden; }
+.stage.with-crumbs { top: var(--crumbs-h); }
 .statusbar { padding: 3px 10px; font-size: 12px; color: #495057; background: var(--panel); border-top: 1px solid var(--border); }
 .empty { max-width: 460px; margin: 15vh auto; text-align: center; color: #495057; line-height: 1.5; }
 .empty h2 { color: var(--text); font-weight: 600; }
@@ -58,12 +61,82 @@ button.link:hover { text-decoration: underline; background: none; }
   box-shadow: 0 1px 4px rgba(0, 0, 0, .08);
 }
 
-/* ---------------- right panel */
-.panel.right {
-  position: absolute; top: 0; right: 0; bottom: 0; width: var(--right-w); box-sizing: border-box;
-  overflow: auto; background: var(--panel); border-left: 1px solid var(--border); contain: strict;
+/* ---------------- side panels */
+.panel.right, .panel.left {
+  position: absolute; top: 0; bottom: 0; overflow: auto; background: var(--panel); contain: strict;
   padding: 10px 12px; font-size: 13px;
 }
+.panel.right { right: 0; width: var(--right-w); border-left: 1px solid var(--border); }
+.panel.left { left: 0; width: var(--left-w); border-right: 1px solid var(--border); padding: 10px 6px 10px 8px; }
+.toolbar button.on { background: #e7f0fa; border-color: #a5c3e6; }
+button:disabled { opacity: .45; cursor: default; }
+button:disabled:hover { background: #fff; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); margin: 6px 0 2px; }
+button.primary:hover { background: #1864ab; }
+
+/* hierarchy tree */
+.top-select { display: flex; align-items: center; gap: 6px; margin: 0 0 8px 4px; color: #495057; }
+.top-select select { flex: 1; min-width: 0; }
+.tree { font-size: 12.5px; }
+.tree .row { display: flex; align-items: center; gap: 5px; padding: 2px 4px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.tree .row:hover { background: #f1f3f5; }
+.tree .row.active { background: #e7f0fa; box-shadow: inset 2px 0 0 var(--accent); }
+.tree .row.disabled { cursor: default; }
+.tree .row.inactive { opacity: .5; font-style: italic; }
+.tree .twist { border: none; background: none; padding: 0; width: 14px; color: #868e96; font-size: 11px; flex: none; }
+.tree .inst { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
+.tree .row.active .inst { font-weight: 650; }
+.tree .ent { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+.tree .badge { font-size: 10.5px; font-weight: 600; background: #495057; color: #fff; border-radius: 7px; padding: 0 5px; flex: none; }
+.tree .bb { font-size: 9.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--bb-stroke); border: 1px dashed var(--bb-stroke); border-radius: 3px; padding: 0 3px; flex: none; }
+
+/* breadcrumb */
+.crumbs {
+  position: absolute; top: 0; left: 0; right: 0; height: var(--crumbs-h); display: flex; align-items: center; gap: 4px;
+  padding: 0 8px; background: var(--panel); border-bottom: 1px solid var(--border); font-size: 13px; overflow: hidden; white-space: nowrap;
+}
+.crumbs > button { padding: 0 7px; line-height: 20px; }
+.crumbs ol { display: flex; align-items: center; list-style: none; margin: 0 0 0 6px; padding: 0; min-width: 0; overflow: hidden; }
+.crumbs li { display: flex; align-items: center; }
+.crumbs li + li::before { content: '›'; color: #adb5bd; margin: 0 7px; }
+.crumbs .link, .crumbs .current { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; }
+.crumbs .current { font-weight: 650; }
+.crumbs .ent { color: var(--muted); font-size: 12px; margin-left: 3px; }
+.crumb-hint { margin-left: auto; padding-left: 16px; color: #adb5bd; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; }
+
+/* level generics card */
+.level-generics {
+  position: absolute; top: 8px; left: 8px; max-width: 360px; max-height: 45%; overflow: auto; z-index: 2;
+  background: rgba(255, 255, 255, .94); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 1px 4px rgba(0, 0, 0, .07);
+  font-size: 12px;
+}
+.level-generics .head { border: none; background: none; padding: 4px 8px; font-weight: 600; font-size: 12px; width: 100%; text-align: left; }
+.level-generics table { margin: 0 8px 6px; }
+table.generics { border-collapse: collapse; font-size: 12px; }
+table.generics td { padding: 1px 8px 1px 0; vertical-align: top; }
+table.generics .name { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+table.generics .value { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; word-break: break-all; }
+table.generics .eval { color: var(--muted); }
+.panel table.generics .eval { display: block; }
+table.generics .value { overflow-wrap: anywhere; word-break: normal; }
+table.generics .note { color: var(--muted); font-size: 11px; }
+table.generics tr.default { color: #adb5bd; }
+table.generics tr.missing .value { color: #c92a2a; }
+
+/* block details */
+.panel-head { display: flex; align-items: center; justify-content: space-between; }
+.panel-head .x { border: none; background: none; font-size: 17px; line-height: 1; padding: 0 4px; color: var(--muted); }
+.panel pre.src { font-size: 11.5px; background: #f8f9fa; border: 1px solid var(--border); border-radius: 4px; padding: 6px; white-space: pre-wrap; max-height: 160px; overflow: auto; }
+.conns li { display: flex; align-items: flex-start; gap: 6px; }
+.conns li > .link { flex: 1; min-width: 0; }
+.conns .follow { font-size: 11px; padding: 0 5px; white-space: nowrap; color: #495057; }
+
+/* drop zone */
+.dropzone {
+  position: absolute; inset: 8px; z-index: 20; display: grid; place-items: center; pointer-events: none;
+  background: rgba(231, 240, 250, .9); border: 2px dashed var(--accent); border-radius: 10px; color: #1864ab; text-align: center;
+}
+.dropzone h2 { margin: 0 0 4px; }
 .panel h3 { margin: 0 0 8px; font-size: 14px; }
 .panel h4 { margin: 12px 0 4px; font-size: 12px; color: #495057; text-transform: uppercase; letter-spacing: .03em; }
 .panel .hint { color: var(--muted); line-height: 1.45; }
@@ -108,6 +181,11 @@ svg.diagram text { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'H
 .bbtag { font-size: 9px; fill: var(--bb-stroke); text-transform: uppercase; letter-spacing: .04em; }
 .node .sep { stroke: var(--block-stroke); stroke-opacity: .35; }
 .gtitle { font-size: 10px; fill: #868e96; }
+.gen { font-size: 10px; fill: #364fc7; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.gen.default { fill: #adb5bd; }
+.gen.missing { fill: #c92a2a; }
+.childmark rect { fill: #fff; stroke: var(--block-stroke); stroke-width: 1; }
+svg.overlay .selection { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 3; vector-effect: non-scaling-stroke; }
 
 .port { cursor: pointer; }
 .port .phit { fill: transparent; pointer-events: all; }
@@ -143,7 +221,7 @@ svg.diagram text { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'H
 
 /* low zoom: hide small text */
 /* visibility, not display: toggling display re-lays out every SVG text on big levels */
-.lod-low .pname, .lod-low .gname, .lod-low .plabel, .lod-low .gtitle, .lod-low .bsub { visibility: hidden; }
+.lod-low .pname, .lod-low .gname, .lod-low .plabel, .lod-low .gtitle, .lod-low .bsub, .lod-low .gen { visibility: hidden; }
 
 /* ---------------- highlight */
 /* the base diagram stays untouched: a veil fades it and the lit nets are redrawn in an overlay */
@@ -180,3 +258,15 @@ svg.overlay .hl text { paint-order: stroke; stroke: #fcfcfd; stroke-width: 3.5px
 .mm-node.pin { fill: #868e96; }
 .mm-frame { fill: none; stroke: #adb5bd; stroke-width: 2; vector-effect: non-scaling-stroke; }
 .mm-view { fill: rgba(25, 113, 194, .08); stroke: var(--accent); stroke-width: 1.5; }
+
+/* ---------------- tooltip */
+.tooltip {
+  position: absolute; top: 0; left: 0; z-index: 10; pointer-events: none; max-width: 420px;
+  background: #212529; color: #f1f3f5; border-radius: 5px; padding: 6px 9px; font-size: 12px; line-height: 1.4;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .2);
+}
+.tooltip .head { font-weight: 600; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.tooltip .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; color: #a5d8ff; word-break: break-all; }
+.tooltip .dim { color: #adb5bd; }
+.tooltip .warn { color: #ffa8a8; }
+.tooltip .hint { color: #ffe066; margin-top: 2px; }

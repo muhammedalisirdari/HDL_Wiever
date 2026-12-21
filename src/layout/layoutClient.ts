@@ -58,6 +58,7 @@ export async function layoutLevel(level: LevelView, opts: LayoutOptions, measure
   const { graph, ms } = await runElk(build.graph);
   const d = extractLayout(level, build, graph, measure);
   d.elkMs = ms;
+  d.options = { ...opts };
   cache.set(key, d);
   return d;
 }

@@ -1,11 +1,12 @@
 /** Application state (zustand). Diagram geometry lives here; viewport (pan/zoom) lives in render/viewport. */
 import { create } from 'zustand';
-import type { HierarchyNode, LevelView } from '../model/types';
+import type { LevelView } from '../model/types';
 import type { DiagramLayout } from '../layout/types';
 import { layoutLevel } from '../layout/layoutClient';
 import { canvasMeasure, type Measure } from '../layout/geometry';
 import { buildProject, withTop, type Project } from '../project/load';
 import type { SourceFile } from '../frontends';
+import { followInto, followUp, hierarchyIndex, type NetTarget } from './navigation';
 
 export const HL_COLORS = ['#e8590c', '#1971c2', '#2f9e44', '#c2255c', '#7048e8', '#0c8599', '#e67700', '#5c940d'];
 
@@ -16,9 +17,20 @@ export interface Highlight {
   seq: number;
 }
 
+export type GenericsMode = 'off' | 'changed' | 'all';
+
 interface State {
   project?: Project;
   levelPath?: string;
+  /** previously shown levels, for Back */
+  history: string[];
+  /** block (instance) shown in the details panel */
+  selectedBlock?: string;
+  /** port to bring into view once the next layout of `path` is shown */
+  pendingFocus?: { path: string; block: string; port: string };
+  /** generic values drawn inside the blocks */
+  genericsMode: GenericsMode;
+  showTree: boolean;
   layout?: DiagramLayout;
   layoutState: 'idle' | 'running' | 'error';
   layoutError?: string;
@@ -30,7 +42,18 @@ interface State {
   loadSources(name: string, files: SourceFile[]): void;
   setMessage(m?: string): void;
   setTop(top: string): void;
+  /** show another level; remembers the current one for Back */
   setLevel(path: string): void;
+  back(): void;
+  up(): void;
+  /** follow block port `port` of `block` into the instance's own level */
+  followInto(block: string, port: string): boolean;
+  /** follow the level's own port `port` up to the parent level */
+  followUp(port: string): boolean;
+  selectBlock(id?: string): void;
+  clearPendingFocus(): void;
+  setGenericsMode(m: GenericsMode): void;
+  setShowTree(v: boolean): void;
   setShowGlue(v: boolean): void;
   highlightNet(net: string, additive: boolean): void;
   removeHighlight(net: string): void;
@@ -45,7 +68,7 @@ const getMeasure = () => (measure ??= canvasMeasure());
 export const useStore = create<State>((set, get) => {
   let layoutSeq = 0;
   const runLayout = async () => {
-    const { project, levelPath, showGlue } = get();
+    const { project, levelPath, showGlue, genericsMode } = get();
     const level = project && levelPath ? project.result.levels[levelPath] : undefined;
     if (!project || !level) {
       set({ layout: undefined, layoutState: 'idle' });
@@ -54,7 +77,7 @@ export const useStore = create<State>((set, get) => {
     const seq = ++layoutSeq;
     set({ layoutState: 'running', layoutError: undefined });
     try {
-      const layout = await layoutLevel(level, { showGlue }, getMeasure(), String(project.id));
+      const layout = await layoutLevel(level, { showGlue, generics: genericsMode }, getMeasure(), String(project.id));
       if (seq !== layoutSeq) return;
       set({ layout, layoutState: 'idle' });
     } catch (e) {
@@ -63,9 +86,32 @@ export const useStore = create<State>((set, get) => {
     }
   };
 
+  /** switch level; `target` carries the nets to light up and the port to focus there */
+  const goTo = (path: string, pushHistory: boolean, target?: NetTarget) => {
+    const { levelPath, history } = get();
+    const highlights = target ? target.nets.map((net, i) => ({ net, color: HL_COLORS[i % HL_COLORS.length], seq: ++hlSeq })) : [];
+    const pendingFocus = target ? { path, ...target.focus } : undefined;
+    if (path === levelPath) {
+      set({ highlights, pendingFocus, selectedBlock: undefined });
+      return;
+    }
+    set({
+      levelPath: path,
+      history: pushHistory && levelPath ? [...history, levelPath].slice(-50) : history,
+      highlights,
+      pendingFocus,
+      selectedBlock: undefined,
+      layout: undefined,
+    });
+    void runLayout();
+  };
+
   return {
     layoutState: 'idle',
     showGlue: true,
+    genericsMode: 'changed',
+    showTree: true,
+    history: [],
     highlights: [],
 
     loadSources(name, files) {
@@ -73,7 +119,10 @@ export const useStore = create<State>((set, get) => {
       set({
         project,
         levelPath: project.result.hierarchy?.path,
+        history: [],
         highlights: [],
+        selectedBlock: undefined,
+        pendingFocus: undefined,
         layout: undefined,
         message: undefined,
       });
@@ -86,13 +135,50 @@ export const useStore = create<State>((set, get) => {
       const p = get().project;
       if (!p) return;
       const project = withTop(p, top);
-      set({ project, levelPath: project.result.hierarchy?.path, highlights: [], layout: undefined });
+      set({ project, levelPath: project.result.hierarchy?.path, history: [], highlights: [], selectedBlock: undefined, layout: undefined });
       void runLayout();
     },
-    setLevel(levelPath) {
-      if (levelPath === get().levelPath) return;
-      set({ levelPath, highlights: [], layout: undefined });
+    setLevel(path) {
+      if (path === get().levelPath || !get().project?.result.levels[path]) return;
+      goTo(path, true);
+    },
+    back() {
+      const h = get().history;
+      if (!h.length) return;
+      set({ history: h.slice(0, -1) });
+      goTo(h[h.length - 1], false);
+    },
+    up() {
+      const { project, levelPath } = get();
+      const parent = levelPath && hierarchyIndex(project?.result.hierarchy).parent.get(levelPath);
+      if (parent) get().setLevel(parent);
+    },
+    followInto(block, port) {
+      const { project, levelPath } = get();
+      const target = project && levelPath ? followInto(project.result, levelPath, block, port) : undefined;
+      if (!target) return false;
+      goTo(target.path, true, target);
+      return true;
+    },
+    followUp(port) {
+      const { project, levelPath } = get();
+      const target = project && levelPath ? followUp(project.result, levelPath, port) : undefined;
+      if (!target) return false;
+      goTo(target.path, true, target);
+      return true;
+    },
+    selectBlock(selectedBlock) {
+      if (selectedBlock !== get().selectedBlock) set({ selectedBlock });
+    },
+    clearPendingFocus() {
+      if (get().pendingFocus) set({ pendingFocus: undefined });
+    },
+    setGenericsMode(genericsMode) {
+      set({ genericsMode });
       void runLayout();
+    },
+    setShowTree(showTree) {
+      set({ showTree });
     },
     setShowGlue(showGlue) {
       set({ showGlue });
@@ -101,6 +187,7 @@ export const useStore = create<State>((set, get) => {
     highlightNet(net, additive) {
       const hs = get().highlights;
       const seq = ++hlSeq;
+      if (get().selectedBlock) set({ selectedBlock: undefined });
       if (!additive) {
         set({ highlights: [{ net, color: HL_COLORS[0], seq }] });
         return;
@@ -129,15 +216,4 @@ export const useStore = create<State>((set, get) => {
 
 export function currentLevel(s: { project?: Project; levelPath?: string }): LevelView | undefined {
   return s.project && s.levelPath ? s.project.result.levels[s.levelPath] : undefined;
-}
-
-/** flatten the hierarchy for the (temporary) level selector */
-export function levelList(h?: HierarchyNode): { path: string; label: string; depth: number }[] {
-  const out: { path: string; label: string; depth: number }[] = [];
-  const walk = (n: HierarchyNode, depth: number) => {
-    if (!n.isBlackBox && !n.inactive) out.push({ path: n.path, label: depth ? `${n.instLabel} : ${n.entity}` : n.entity, depth });
-    n.children.forEach((c) => walk(c, depth + 1));
-  };
-  if (h) walk(h, 0);
-  return out;
 }

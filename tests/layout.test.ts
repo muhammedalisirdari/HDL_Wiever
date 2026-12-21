@@ -4,7 +4,7 @@ import { elaborate, Elaborator } from '../src/elaborate';
 import { parseSources } from '../src/frontends';
 import { parseExamples } from './helpers';
 import { syntheticProject } from './perf.test';
-import { buildElkGraph, chainDepth, LARGE_GRAPH, nodeId, WRAP_DEPTH } from '../src/layout/buildElkGraph';
+import { blockGeometry, buildElkGraph, chainDepth, genericRows, LARGE_GRAPH, nodeId, WRAP_DEPTH } from '../src/layout/buildElkGraph';
 import { extractLayout } from '../src/layout/extract';
 import { approxMeasure, G } from '../src/layout/geometry';
 import type { LevelView } from '../src/model/types';
@@ -84,6 +84,30 @@ describe('layout of the example levels', () => {
     const d = await layout(lv, false);
     expect(d.nodes.some((n) => n.kind === 'glue')).toBe(false);
     expect(d.edges.every((e) => !e.id.includes('glue'))).toBe(true);
+  });
+
+  it('reserves rows for generic values and keeps ports inside the block', async () => {
+    const lv = result.levels['top_soc'];
+    const withSet = lv.blocks.find((b) => b.kind === 'instance' && b.generics.some((g) => !g.isDefault))!;
+    expect(withSet).toBeDefined();
+    const height = (mode: 'off' | 'changed' | 'all') => blockGeometry(withSet, approxMeasure, mode).h;
+    expect(genericRows(withSet, 'off')).toEqual([]);
+    expect(genericRows(withSet, 'changed').every((r) => !r.isDefault)).toBe(true);
+    expect(genericRows(withSet, 'all').length).toBe(withSet.generics.length);
+    expect(height('changed')).toBeGreaterThan(height('off'));
+    expect(height('all')).toBeGreaterThanOrEqual(height('changed'));
+    // glue never shows generics
+    const glue = lv.blocks.find((b) => b.kind === 'glue')!;
+    expect(genericRows(glue, 'all')).toEqual([]);
+
+    const b = buildElkGraph(lv, { showGlue: true, generics: 'all' }, approxMeasure);
+    const d = extractLayout(lv, b, await new ELK().layout(b.graph), approxMeasure);
+    const node = d.nodes.find((n) => n.ref === withSet.id)!;
+    const g = blockGeometry(withSet, approxMeasure, 'all');
+    for (const p of d.ports.filter((x) => x.nodeId === node.id)) {
+      expect(p.y).toBeGreaterThan(node.y + g.portsTop);
+      expect(p.y).toBeLessThan(node.y + node.h);
+    }
   });
 });
 
