@@ -1,0 +1,120 @@
+import { t } from '../i18n';
+import { currentLevel, useStore } from '../store/store';
+import type { Connection, LevelView, Net } from '../model/types';
+import { viewport } from '../render/viewport';
+import { portRect } from '../render/Diagram';
+
+function endpointName(level: LevelView, c: Connection): { who: string; kind?: string } {
+  if (c.block === '@boundary') return { who: c.port, kind: t('net.boundary') };
+  const b = level.blocks.find((x) => x.id === c.block);
+  if (!b) return { who: c.block };
+  if (b.kind === 'glue') return { who: b.label || b.text || b.entity, kind: t('level.glue') };
+  return { who: `${b.label}.${c.port}` };
+}
+
+function ConnList({ title, list, level, net }: { title: string; list: Connection[]; level: LevelView; net: Net }) {
+  const layout = useStore((s) => s.layout);
+  const focusNet = useStore((s) => s.focusNet);
+  if (!list.length) return null;
+  return (
+    <section>
+      <h4>{title}</h4>
+      <ul className="conns">
+        {list.map((c, i) => {
+          const { who, kind } = endpointName(level, c);
+          return (
+            <li key={i}>
+              <button
+                className="link"
+                onClick={() => {
+                  focusNet(net.id);
+                  const r = layout && portRect(layout, c.block, c.port);
+                  if (r) viewport.focus(r, 1.2);
+                }}
+              >
+                <span className="who">{who}</span>
+                {kind && <span className="kind">{kind}</span>}
+                {c.expr && c.expr !== net.name && <span className="expr">{c.expr}</span>}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+export function NetPanel() {
+  const highlights = useStore((s) => s.highlights);
+  const level = useStore(currentLevel);
+  const { removeHighlight, clearHighlights, focusNet } = useStore.getState();
+  if (!level) return null;
+  const nets = new Map(level.nets.map((n) => [n.id, n]));
+  const active = highlights.length ? nets.get(highlights[highlights.length - 1].net) : undefined;
+  return (
+    <aside className="panel right">
+      <h3>{t('net.title')}</h3>
+      {!active && <p className="hint">{t('net.none')}</p>}
+      {highlights.length > 1 && (
+        <section>
+          <h4>{t('net.highlighted')}</h4>
+          <div className="chips">
+            {highlights.map((h) => (
+              <span key={h.net} className="chip" style={{ borderColor: h.color }}>
+                <button className="link" style={{ color: h.color }} onClick={() => focusNet(h.net)}>
+                  {nets.get(h.net)?.name ?? h.net}
+                </button>
+                <button className="x" title={t('net.remove')} onClick={() => removeHighlight(h.net)}>
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        </section>
+      )}
+      {active && <NetDetails net={active} level={level} color={highlights[highlights.length - 1].color} />}
+      {highlights.length > 0 && (
+        <button className="clear" onClick={clearHighlights}>
+          {t('net.clear')}
+        </button>
+      )}
+    </aside>
+  );
+}
+
+function NetDetails({ net, level, color }: { net: Net; level: LevelView; color: string }) {
+  const drivers = net.connections.filter((c) => c.role === 'driver');
+  const loads = net.connections.filter((c) => c.role === 'load');
+  const bidir = net.connections.filter((c) => c.role === 'bidir');
+  return (
+    <div className="net-details">
+      <div className="net-name" style={{ color }}>
+        {net.name}
+      </div>
+      <div className="tags">
+        <span className="tag">{t(`net.kind.${net.kind}` as 'net.kind.port')}</span>
+        {net.isClock && <span className="tag clock">{t('net.clock')}</span>}
+        {net.isReset && <span className="tag reset">{t('net.reset')}</span>}
+      </div>
+      <dl>
+        <dt>{t('net.type')}</dt>
+        <dd>{net.type || '—'}</dd>
+        {net.widthLabel && (
+          <>
+            <dt>{t('net.width')}</dt>
+            <dd>
+              {net.widthLabel}
+              {net.width ? ` (${net.width})` : ''}
+            </dd>
+          </>
+        )}
+      </dl>
+      {net.comment && <p className="comment">-- {net.comment}</p>}
+      <ConnList title={t('net.drivers', { count: drivers.length })} list={drivers} level={level} net={net} />
+      {!drivers.length && !bidir.length && <p className="warn">{t('net.noDriver')}</p>}
+      <ConnList title={t('net.loads', { count: loads.length })} list={loads} level={level} net={net} />
+      <ConnList title={t('net.bidir', { count: bidir.length })} list={bidir} level={level} net={net} />
+      {net.loc && <p className="loc">{t('net.declared', { loc: `${net.loc.file}:${net.loc.line}` })}</p>}
+    </div>
+  );
+}

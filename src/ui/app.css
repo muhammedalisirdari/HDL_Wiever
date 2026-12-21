@@ -1,0 +1,182 @@
+:root {
+  --bg: #f8f9fa;
+  --panel: #ffffff;
+  --border: #dee2e6;
+  --text: #212529;
+  --muted: #868e96;
+  --accent: #1971c2;
+  --block-fill: #edf3fb;
+  --block-stroke: #4a6fa5;
+  --bb-fill: #f5f0fa;
+  --bb-stroke: #8a63b8;
+  --glue-fill: #f1f3f5;
+  --glue-stroke: #adb5bd;
+  --wire: #495057;
+  --bus: #1c3d6e;
+  --pin-in: #2b8a3e;
+  --pin-out: #c92a2a;
+  --pin-inout: #7048e8;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+
+.app { display: grid; grid-template-rows: auto 1fr auto; height: 100%; }
+
+/* ---------------- toolbar */
+.toolbar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--border); font-size: 13px;
+}
+.toolbar .app-name { font-weight: 650; margin-right: 8px; }
+.toolbar .sep { width: 1px; height: 20px; background: var(--border); margin: 0 4px; }
+.toolbar label { display: inline-flex; align-items: center; gap: 4px; color: #495057; }
+.toolbar select { max-width: 320px; }
+button, select {
+  font: inherit; font-size: 13px; padding: 3px 9px; border: 1px solid #ced4da; border-radius: 4px;
+  background: #fff; color: var(--text); cursor: pointer;
+}
+button:hover { background: #f1f3f5; }
+button.link { border: none; background: none; padding: 0; color: var(--accent); cursor: pointer; text-align: left; }
+button.link:hover { text-decoration: underline; background: none; }
+
+/* ---------------- layout */
+/* Absolute panes with fixed insets on purpose: in a content-sized grid, every change of the net panel
+   re-measured the diagram and forced a full relayout of its SVG (hundreds of ms on big levels). */
+.main { position: relative; min-height: 0; --right-w: 300px; }
+.center { position: absolute; inset: 0; overflow: hidden; contain: strict; }
+.main.with-right .center { right: var(--right-w); }
+.statusbar { padding: 3px 10px; font-size: 12px; color: #495057; background: var(--panel); border-top: 1px solid var(--border); }
+.empty { max-width: 460px; margin: 15vh auto; text-align: center; color: #495057; line-height: 1.5; }
+.empty h2 { color: var(--text); font-weight: 600; }
+.busy {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 4px 14px; font-size: 12px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .08);
+}
+
+/* ---------------- right panel */
+.panel.right {
+  position: absolute; top: 0; right: 0; bottom: 0; width: var(--right-w); box-sizing: border-box;
+  overflow: auto; background: var(--panel); border-left: 1px solid var(--border); contain: strict;
+  padding: 10px 12px; font-size: 13px;
+}
+.panel h3 { margin: 0 0 8px; font-size: 14px; }
+.panel h4 { margin: 12px 0 4px; font-size: 12px; color: #495057; text-transform: uppercase; letter-spacing: .03em; }
+.panel .hint { color: var(--muted); line-height: 1.45; }
+.net-name { font-size: 16px; font-weight: 650; word-break: break-all; }
+.tags { display: flex; gap: 4px; margin: 4px 0 6px; }
+.tag { font-size: 11px; padding: 0 6px; border-radius: 8px; background: #e9ecef; color: #495057; }
+.tag.clock { background: #fff3bf; color: #8f6b00; }
+.tag.reset { background: #ffe3e3; color: #a61e1e; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 6px 0; }
+dt { color: var(--muted); }
+dd { margin: 0; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; word-break: break-all; }
+.conns { list-style: none; margin: 0; padding: 0; }
+.conns li { padding: 2px 0; }
+.conns .who { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+.conns .kind { margin-left: 6px; font-size: 11px; color: var(--muted); }
+.conns .expr { display: block; font-size: 11px; color: #495057; font-family: ui-monospace, Consolas, monospace; }
+.panel .warn { color: #c92a2a; }
+.panel .loc, .panel .comment { color: var(--muted); font-size: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; border: 1.5px solid; border-radius: 10px; padding: 0 2px 0 8px; font-size: 12px; }
+.chip .x { border: none; padding: 0 4px; background: none; color: var(--muted); }
+.panel .clear { margin-top: 14px; }
+
+/* ---------------- diagram */
+.diagram-wrap { position: absolute; inset: 0; background: #fcfcfd; cursor: default; user-select: none; touch-action: none; }
+.diagram-wrap.panning { cursor: grabbing; }
+/* overflow visible + origin 0 0: lets a zoom be previewed by CSS-scaling the whole <svg> box */
+svg.diagram { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; transform-origin: 0 0; }
+svg.diagram text { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; }
+
+.edge .vis { fill: none; stroke: var(--wire); stroke-width: 1.1; stroke-linejoin: round; }
+.edge.bus .vis { stroke: var(--bus); stroke-width: 2.6; }
+.edge .hit { fill: none; stroke: transparent; stroke-width: 9; pointer-events: stroke; cursor: pointer; }
+.edge .junction { fill: var(--wire); }
+.edge.bus .junction { fill: var(--bus); }
+
+.node.block .frame-rect { fill: var(--block-fill); stroke: var(--block-stroke); stroke-width: 1.3; }
+.node.block.blackbox .frame-rect { fill: var(--bb-fill); stroke: var(--bb-stroke); stroke-dasharray: 5 3; }
+.node.glue .frame-rect { fill: var(--glue-fill); stroke: var(--glue-stroke); stroke-width: 1; }
+.btitle { font-size: 12px; font-weight: 600; fill: #1b2a41; }
+.bsub { font-size: 11px; font-style: italic; fill: #5c677d; }
+.bbtag { font-size: 9px; fill: var(--bb-stroke); text-transform: uppercase; letter-spacing: .04em; }
+.node .sep { stroke: var(--block-stroke); stroke-opacity: .35; }
+.gtitle { font-size: 10px; fill: #868e96; }
+
+.port { cursor: pointer; }
+.port .phit { fill: transparent; pointer-events: all; }
+.port.tied .phit { pointer-events: none; }
+.port .stub { stroke: var(--wire); stroke-width: 1.1; }
+.port.bus .stub { stroke: var(--bus); stroke-width: 2.6; }
+.port .glyph { fill: var(--block-stroke); }
+.port .glyph.hollow { fill: #fff; stroke: var(--block-stroke); }
+.node.glue .port .glyph { fill: #adb5bd; }
+.pname { font-size: 11px; fill: #343a40; }
+.gname { font-size: 10px; fill: #868e96; }
+.plabel { font-size: 10.5px; fill: #1c3d6e; }
+.plabel.tietext { fill: #2b8a3e; font-style: italic; }
+.port.tied.open .plabel, .port.tied.unconnected .plabel { fill: var(--muted); }
+.pwidth { fill: #868e96; font-size: 9.5px; }
+.tie.open { stroke: #c92a2a; stroke-width: 1.4; }
+.tie.constant { fill: #2b8a3e; }
+.tie.unconnected { fill: #fff; stroke: var(--muted); stroke-width: 1; }
+
+.node.pin { cursor: pointer; }
+.pinshape { fill: #fff; stroke-width: 1.4; }
+.pin.in .pinshape { stroke: var(--pin-in); fill: #ebfbee; }
+.pin.out .pinshape, .pin.buffer .pinshape { stroke: var(--pin-out); fill: #fff5f5; }
+.pin.inout .pinshape, .pin.linkage .pinshape { stroke: var(--pin-inout); fill: #f3f0ff; }
+.pinname { font-size: 11px; font-weight: 500; fill: #212529; }
+
+.frame rect { fill: rgba(73, 80, 87, .025); stroke: #868e96; stroke-dasharray: 6 4; stroke-width: 1.1; }
+.frame.inactive rect { fill: url(#hatch); fill-opacity: .5; }
+.frame.inactive .ftitle { fill: #adb5bd; }
+.ftitle { font-size: 11px; font-weight: 600; fill: #495057; }
+.frame .badge rect { fill: #495057; stroke: none; }
+.frame .badge text { fill: #fff; font-size: 11px; font-weight: 600; }
+
+/* low zoom: hide small text */
+/* visibility, not display: toggling display re-lays out every SVG text on big levels */
+.lod-low .pname, .lod-low .gname, .lod-low .plabel, .lod-low .gtitle, .lod-low .bsub { visibility: hidden; }
+
+/* ---------------- highlight */
+/* the base diagram stays untouched: a veil fades it and the lit nets are redrawn in an overlay */
+.veil { position: absolute; inset: 0; background: rgba(252, 252, 253, .8); pointer-events: none; opacity: 0; }
+.veil.on { opacity: 1; }
+svg.diagram.overlay { position: absolute; inset: 0; background: none; pointer-events: none; }
+svg.overlay * { pointer-events: none !important; }
+svg.overlay .touch { opacity: .85; }
+/* halo hides the faded copy of the same text underneath */
+svg.overlay .hl text { paint-order: stroke; stroke: #fcfcfd; stroke-width: 3.5px; stroke-linejoin: round; }
+
+.edge.hl .vis { stroke: var(--hl); stroke-width: 2.4; }
+.edge.bus.hl .vis { stroke-width: 4; }
+.edge.hl .junction { fill: var(--hl); }
+.port.hl .stub { stroke: var(--hl); stroke-width: 2.4; }
+.port.hl .glyph { fill: var(--hl); }
+.port.hl .pname, .port.hl .gname, .port.hl .plabel { fill: var(--hl); font-weight: 650; }
+.pin.hl .pinshape { stroke: var(--hl); stroke-width: 2.4; }
+.pin.hl .pinname { fill: var(--hl); font-weight: 650; }
+
+@keyframes hl-blink-a { 0%, 100% { opacity: 1; } 50% { opacity: .12; } }
+@keyframes hl-blink-b { 0%, 100% { opacity: 1; } 50% { opacity: .12; } }
+.hl.blink-a { animation: hl-blink-a .34s ease-in-out 3; }
+.hl.blink-b { animation: hl-blink-b .34s ease-in-out 3; }
+@media (prefers-reduced-motion: reduce) { .hl.blink-a, .hl.blink-b { animation: none; } }
+
+/* ---------------- minimap */
+.minimap {
+  position: absolute; right: 12px; bottom: 12px; background: rgba(255, 255, 255, .94);
+  border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 1px 4px rgba(0, 0, 0, .1); cursor: crosshair;
+}
+.mm-node { fill: #a5b8d6; }
+.mm-node.glue { fill: #ced4da; }
+.mm-node.pin { fill: #868e96; }
+.mm-frame { fill: none; stroke: #adb5bd; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.mm-view { fill: rgba(25, 113, 194, .08); stroke: var(--accent); stroke-width: 1.5; }
